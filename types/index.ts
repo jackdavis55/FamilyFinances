@@ -18,4 +18,4 @@ export type InheritanceEstate = { personId: string; netValue?: number; propertyV
 
 export type FinancialAsset = { id: string; name: string; value: number; notes?: string };
 export type CompanyAsset = FinancialAsset & { institution?: string };
-export type Sipp = FinancialAsset & { personId: string; provider?: string };
+export type Sipp = FinancialAsset & { personId: string; provider?: string; rate?: number };

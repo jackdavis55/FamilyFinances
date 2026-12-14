@@ -1,5 +1,6 @@
 import type {DataState} from '../../types';
 import {validGiftDate} from '../calculations/inheritance';
+import {validSippRate} from '../calculations/pensions';
 
 export function validateDataState(value: unknown): value is DataState {
   if (!value || typeof value !== 'object') return false;
@@ -65,6 +66,7 @@ export function validateDataState(value: unknown): value is DataState {
   if (data.companyAssets?.some(asset => asset.institution !== undefined
     && (typeof asset.institution !== 'string' || !asset.institution.trim()))) return false;
   if (data.sipps?.some(sipp => !people.has(sipp.personId)
+    || (sipp.rate !== undefined && !validSippRate(sipp.rate))
     || (sipp.provider !== undefined && (typeof sipp.provider !== 'string' || !sipp.provider.trim())))) return false;
   return true;
 }

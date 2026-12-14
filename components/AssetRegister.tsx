@@ -4,6 +4,7 @@ import { useState, type Dispatch, type FormEvent, type SetStateAction } from 're
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { CompanyAsset, DataState, FinancialAsset, Sipp } from '../types';
 import { companyInstitution, sippProvider } from '../lib/calculations/institutions';
+import { defaultSippRate, validSippRate } from '../lib/calculations/pensions';
 import { gbp, gbpWithHalfPence } from '../lib/utils/format';
 
 type Props = {
@@ -13,7 +14,7 @@ type Props = {
   openFamily: () => void;
 };
 
-type RegisterRow = FinancialAsset & Partial<Pick<Sipp, 'personId' | 'provider'> & Pick<CompanyAsset, 'institution'>>;
+type RegisterRow = FinancialAsset & Partial<Pick<Sipp, 'personId' | 'provider' | 'rate'> & Pick<CompanyAsset, 'institution'>>;
 
 export default function AssetRegister({ kind, data, setData, openFamily }: Props) {
   const [editing, setEditing] = useState<RegisterRow | null>();
@@ -40,17 +41,23 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
     const institution = String(form.get('institution') ?? '').trim();
     const provider = String(form.get('provider') ?? '').trim();
     const personId = String(form.get('personId') ?? '');
+    const rawRate = String(form.get('rate') ?? '').trim();
+    const rate = Number(rawRate);
     if (!name || !rawValue || !Number.isFinite(value) || value < 0
       || value > 999999999999 || Number(value.toFixed(2)) !== value
       || (!company && !data.people.some(person => person.id === personId))) {
       setError('Enter a name, a valid value in pounds and, for a SIPP, an account holder.');
       return;
     }
+    if (!company && (!rawRate || !validSippRate(rate))) {
+      setError('Enter a non-negative annual interest rate.');
+      return;
+    }
 
     const asset = { id: editing?.id ?? crypto.randomUUID(), name, value, notes };
     setData(current => company
       ? { ...current, companyAssets: [...(current.companyAssets ?? []).filter(row => row.id !== asset.id), { ...asset, institution: institution || undefined }] }
-      : { ...current, sipps: [...(current.sipps ?? []).filter(row => row.id !== asset.id), { ...asset, personId, provider: provider || undefined }] });
+      : { ...current, sipps: [...(current.sipps ?? []).filter(row => row.id !== asset.id), { ...asset, personId, provider: provider || undefined, rate }] });
     setEditing(undefined);
   }
 
@@ -113,6 +120,10 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
             <span>Current value (£)</span>
             <input name="value" type="number" min="0" max="999999999999" step="0.01" defaultValue={editing?.value} required />
           </label>
+          {!company && <label className="form-field">
+            <span>Annual interest rate (%)</span>
+            <input name="rate" type="number" min="0" step="any" defaultValue={editing?.rate ?? defaultSippRate} required />
+          </label>}
           <label className="form-field">
             <span>Notes</span>
             <input name="notes" defaultValue={editing?.notes} />
@@ -132,6 +143,7 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
           {!company && <><th scope="col">Provider</th><th scope="col">Account holder</th></>}
           {company && <th scope="col">Institution</th>}
           <th scope="col">Current value</th>
+          {!company && <><th scope="col">Annual rate</th><th scope="col">Estimated annual interest (non-taxable)</th></>}
           <th scope="col">Notes</th>
           <th scope="col" className="no-print">Actions</th>
         </tr></thead>
@@ -140,6 +152,10 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
           {!company && <><td>{sippProvider(row)}</td><td>{data.people.find(person => person.id === row.personId)?.name}</td></>}
           {company && <td>{companyInstitution(row) ?? '—'}</td>}
           <td className="money">{gbp(row.value)}</td>
+          {!company && <>
+            <td>{row.rate ?? defaultSippRate}%</td>
+            <td className="money">{gbp(row.value * ((row.rate ?? defaultSippRate) / 100))}</td>
+          </>}
           <td>{row.notes || '—'}</td>
           <td className="no-print"><div className="actions">
             <button className="icon-btn" aria-label={`Edit ${row.name}`} onClick={() => openForm(row)}><Pencil size={14} /></button>

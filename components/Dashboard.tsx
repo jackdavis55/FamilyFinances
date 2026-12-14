@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState,type Dispatch,type ReactNode,type SetStateAct
 import InheritanceTaxPlanning from './InheritanceTaxPlanning';
 import AssetRegister from './AssetRegister';
 import { companyInstitution, institutionTotals, sippProvider } from '../lib/calculations/institutions';
+import { defaultSippRate } from '../lib/calculations/pensions';
 type Page='Dashboard'|'All Investments'|'Family Members'|'Financial Institutes'|'Interest & Payments'|'Maturities'|'Tax Reports'|'Inheritance Tax Planning'|'Limited Company Assets'|'Pensions SIPP'|'Settings';
 const nav:{name:Page;icon:any}[]=[{name:'Dashboard',icon:House},{name:'All Investments',icon:Wallet},{name:'Family Members',icon:Users},{name:'Financial Institutes',icon:Landmark},{name:'Interest & Payments',icon:HandCoins},{name:'Maturities',icon:CalendarDays},{name:'Tax Reports',icon:FileText},{name:'Inheritance Tax Planning',icon:ShieldCheck},{name:'Limited Company Assets',icon:BriefcaseBusiness},{name:'Pensions SIPP',icon:PiggyBank},{name:'Settings',icon:Settings}];
 const today='2026-11-16';const thisTaxYear='2026/27';const shortCurrency=(n:number)=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP',maximumFractionDigits:0}).format(n);
@@ -93,8 +94,8 @@ return <div className="shell"><aside className="sidebar"><div className="brand">
 {filteredInvestments.sipps.map(sipp => <tr key={`sipp-${sipp.id}`}>
   <td>{person(sipp.personId)?.name}</td>
   <td><div className="strong">{sipp.name}</div><div className="muted" style={{fontSize:11.5,marginTop:4}}>{sippProvider(sipp)}</div></td>
-  <td>SIPP</td><td>—</td><td className="money">{gbp(sipp.value)}</td>
-  <td>—</td><td>—</td><td>—</td><td>—</td>
+  <td>SIPP</td><td>{sipp.rate ?? defaultSippRate}%</td><td className="money">{gbp(sipp.value)}</td>
+  <td>—</td><td>—</td><td><span className="badge blue">Exempt</span></td><td>—</td>
   <td className="no-print"><button type="button" className="link" onClick={()=>setPage('Pensions SIPP')}>View SIPPs</button></td>
 </tr>)}
 {filteredInvestments.companyShares.map(share => <tr key={`company-${share.personId}-${share.id}`}>
