@@ -1,0 +1,11 @@
+node_modules/
+.next/
+*.tsbuildinfo
+.DS_Store
+.env*
+
+data/family-finance-data.json
+!.env.example
+
+/2026 FF List Plain Text.txt
+/data/2026-family-finance-import.json

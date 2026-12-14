@@ -1,0 +1,210 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import type { DataState, InheritanceEstate, InheritanceGift } from '../types';
+import { estimateParentInheritance, ukToday, validGiftDate } from '../lib/calculations/inheritance';
+import { gbp, ukDate } from '../lib/utils/format';
+
+export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
+  data: DataState;
+  setData: Dispatch<SetStateAction<DataState>>;
+  openFamily: () => void;
+}) {
+  const [today, setToday] = useState(ukToday);
+  const [editing, setEditing] = useState<InheritanceGift>();
+  const [formKey, refreshForm] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(ukToday()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const parents = data.people.filter(person => person.role === 'Parent');
+  const children = data.people.filter(person => person.role === 'Child');
+  const gifts = data.inheritanceGifts ?? [];
+  const estates = data.inheritanceEstates ?? [];
+  const estimates = parents.map(parent => {
+    const savings = data.accounts.filter(account => account.personId === parent.id)
+      .reduce((sum, account) => sum + account.balance + account.accrued, 0);
+    const override = estates.find(estate => estate.personId === parent.id);
+    const propertyValue = override?.propertyValue ?? 0;
+    return { parent, savings, override, propertyValue, ...estimateParentInheritance(
+      (override?.netValue ?? savings) + propertyValue, gifts.filter(gift => gift.donorId === parent.id), today,
+    ) };
+  });
+  const rows = estimates.flatMap(estimate => estimate.rows)
+    .sort((a, b) => b.gift.date.localeCompare(a.gift.date));
+  const sum = (key: 'propertyValue' | 'estateWithGifts' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
+    gbp(estimates.reduce((total, estimate) => total + estimate[key], 0));
+
+  function saveGift(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const gift = {
+      id: editing?.id ?? crypto.randomUUID(),
+      donorId: String(form.get('donor')),
+      recipientId: String(form.get('recipient')),
+      date: String(form.get('date')),
+      amount: Number(form.get('amount')),
+      exempt: Number(form.get('exempt')),
+    };
+    if (!validGiftDate(gift.date) || gift.date > ukToday()) {
+      setError('Enter a valid gift date on or before today.');
+      return;
+    }
+    if (gift.exempt > gift.amount) {
+      setError('The exempt amount must be no more than the gift amount.');
+      return;
+    }
+    setData(current => ({
+      ...current,
+      inheritanceGifts: editing
+        ? (current.inheritanceGifts ?? []).map(row => row.id === gift.id ? gift : row)
+        : [...(current.inheritanceGifts ?? []), gift],
+    }));
+    setEditing(undefined);
+    refreshForm(key => key + 1);
+    setError('');
+  }
+
+  function saveEstateValues(
+    event: React.FormEvent<HTMLFormElement>,
+    field: 'netValue' | 'propertyValue',
+  ) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setData(current => ({
+      ...current,
+      inheritanceEstates: parents.flatMap(parent => {
+        const value = form.get(parent.id);
+        const existing = current.inheritanceEstates?.find(estate => estate.personId === parent.id);
+        const estate: InheritanceEstate = {
+          ...existing,
+          personId: parent.id,
+          [field]: value === '' ? undefined : Number(value),
+        };
+        return estate.netValue === undefined && estate.propertyValue === undefined ? [] : [estate];
+      }),
+    }));
+  }
+
+  return <>
+    {parents.length === 2 && <section className="grid layout2" aria-label="Current inheritance tax summary">
+      <div className="card">
+        <h2 className="stat-title">Current parents’ estate value</h2>
+        <div className="stat-value">{sum('netEstate')}</div>
+        <p className="stat-foot">Net assets and property held by both parents as of {ukDate(today)}.</p>
+        <p className="stat-foot">Including recorded non-exempt gifts within seven years, the value considered for IHT is <strong>{sum('estateWithGifts')}</strong>.</p>
+      </div>
+      <div className="card">
+        <h2 className="stat-title">Estimated IHT on seven-year gifts</h2>
+        <div className="stat-value">{sum('giftTax')}</div>
+        <p className="stat-foot">Based on recorded gifts from the parents, after exemptions, their tax-free bands and taper relief. Children’s earnings and account balances are excluded.</p>
+      </div>
+    </section>}
+    <section className="card section">
+      <div className="card-head"><h2>Parents’ estate values</h2><span>As of {ukDate(today)}</span></div>
+      <p className="sub">The estimate assumes both parents die today and each leaves a separate estate. Only recorded, non-exempt gifts within seven years enter the calculation. Children’s balances and earnings are excluded.</p>
+      {parents.length !== 2 && <div className="notice">Assign the Parent category to exactly two family members to show the combined estimate. <button className="link" onClick={openFamily}>Manage family members</button></div>}
+      <div className="print-only">
+        {estimates.map(({ parent, savings, override }) => <div className="mat-row" key={parent.id}>
+          <span>{parent.name} · excluding property</span><strong>{gbp(override?.netValue ?? savings)}</strong>
+        </div>)}
+      </div>
+      {parents.length > 0 && <form onSubmit={event => saveEstateValues(event, 'netValue')}>
+        <p className="sub">Enter each parent’s total net value of assets they still own, with property entered in the section below. Include bank accounts, investments, valuables and other assets that form part of their estate, less any debts you have yet to account for. Leave blank to use tracked balances and accrued interest for this part of the estate.</p>
+        <p className="sub"><a className="link" href="https://www.gov.uk/valuing-estate-of-someone-who-died/estimate-estate-value">GOV.UK guide to valuing the estate</a></p>
+        <div className="form-grid">
+          {estimates.map(({ parent, savings, override }) => <label className="form-field" key={parent.id}>
+            <span>{parent.name} · net estate excluding property (£)</span>
+            <input className="field" name={parent.id} type="number" min="0" max="999999999999" step="0.01" defaultValue={override?.netValue} placeholder={String(Math.round(savings * 100) / 100)} />
+          </label>)}
+        </div>
+        <div className="form-foot"><button className="btn primary">Save estate values</button></div>
+      </form>}
+    </section>
+
+    {parents.length > 0 && <section className="card section">
+      <div className="card-head"><h2>Property values</h2></div>
+      <p className="sub">Enter the total net value of each parent’s share of their properties after outstanding mortgages. For jointly owned property, enter only each parent’s share in their field.</p>
+      <div className="print-only">
+        {estimates.map(({ parent, override }) => <div className="mat-row" key={parent.id}>
+          <span>{parent.name}</span><strong>{gbp(override?.propertyValue ?? 0)}</strong>
+        </div>)}
+      </div>
+      <form onSubmit={event => saveEstateValues(event, 'propertyValue')}>
+        <div className="form-grid">
+          {estimates.map(({ parent, override }) => <label className="form-field" key={parent.id}>
+            <span>{parent.name} · net property value (£)</span>
+            <input className="field" name={parent.id} type="number" min="0" max="999999999999" step="0.01" defaultValue={override?.propertyValue} placeholder="0" />
+          </label>)}
+        </div>
+        <div className="form-foot"><button className="btn primary">Save property values</button></div>
+      </form>
+    </section>}
+
+    {parents.length === 2 && <section className="card section">
+      <div className="card-head"><h2>Estimated Inheritance Tax</h2><strong>{sum('totalTax')}</strong></div>
+      <div className="table-scroll"><table>
+        <thead><tr><th scope="col">Calculation</th>{estimates.map(({ parent }) => <th scope="col" key={parent.id}>{parent.name}</th>)}<th scope="col">Combined</th></tr></thead>
+        <tbody>
+          {([
+            ['Property included in estate', 'propertyValue'],
+            ['Estate plus gifts in scope', 'estateWithGifts'],
+            ['Less non-exempt gifts within seven years', 'counted'],
+            ['Remaining net estate', 'netEstate'],
+            ['Inheritance Tax on estate', 'estateTax'],
+            ['Add Inheritance Tax on gifts after taper', 'giftTax'],
+            ['Total estimated Inheritance Tax', 'totalTax'],
+          ] as const).map(([label, key]) => <tr key={key}>
+            <th scope="row">{label}</th>
+            {estimates.map(estimate => <td key={estimate.parent.id}>{gbp(estimate[key])}</td>)}
+            <td className="money">{sum(key)}</td>
+          </tr>)}
+        </tbody>
+      </table></div>
+      <p className="sub">Each parent’s £325,000 nil-rate band goes against their oldest in-scope gifts first. The unused balance goes against their estate, taxed at 40% above that balance. This estimate covers outright cash gifts and uses the gift exemptions you enter. It excludes residence allowances, spouse exemptions, transferable bands and other reliefs. <a className="link" href="https://www.gov.uk/guidance/work-out-inheritance-tax-due-on-gifts">HMRC gift guidance</a></p>
+    </section>}
+
+    <section className="card section no-print">
+      <div className="card-head"><h2>{editing ? 'Edit cash gift' : 'Record a cash gift'}</h2></div>
+      {parents.length > 0 && children.length > 0 ? <form key={formKey} onSubmit={saveGift}>
+        <div className="form-grid">
+          <label className="form-field"><span>From</span><select name="donor" required defaultValue={editing?.donorId ?? ''}><option value="" disabled>Select a parent</option>{parents.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+          <label className="form-field"><span>To</span><select name="recipient" required defaultValue={editing?.recipientId ?? ''}><option value="" disabled>Select a child</option>{children.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+          <label className="form-field"><span>Gift date</span><input name="date" type="date" required max={today} defaultValue={editing?.date ?? today} /></label>
+          <label className="form-field"><span>Gift amount (£)</span><input name="amount" type="number" required min="0.01" max="999999999999" step="0.01" defaultValue={editing?.amount} /></label>
+          <label className="form-field"><span>Exempt portion (£)</span><input name="exempt" type="number" min="0" max="999999999999" step="0.01" defaultValue={editing?.exempt ?? 0} /></label>
+        </div>
+        {error && <p className="notice" role="alert">{error}</p>}
+        <div className="form-foot">
+          {editing && <button type="button" className="btn" onClick={() => { setEditing(undefined); refreshForm(key => key + 1); setError(''); }}>Cancel</button>}
+          <button className="btn primary">{editing ? 'Save gift' : 'Add gift'}</button>
+        </div>
+      </form> : <p className="sub">Categorise a parent and a child to record a gift. <button className="link" onClick={openFamily}>Manage family members</button></p>}
+    </section>
+
+    <section className="card section">
+      <div className="card-head"><h2>Recorded gifts</h2></div>
+      {rows.length ? <div className="table-scroll"><table>
+        <thead><tr>{['Date', 'From', 'To', 'Amount', 'Exempt', 'Status', 'Band used', 'Tax rate', 'Gift tax', 'Actions'].map(label => <th scope="col" key={label} className={label === 'Actions' ? 'no-print' : undefined}>{label}</th>)}</tr></thead>
+        <tbody>{rows.map(({ gift, rate, status, bandUsed, tax }) => <tr key={gift.id}>
+          <td>{ukDate(gift.date)}</td>
+          <td>{data.people.find(person => person.id === gift.donorId)?.name}</td>
+          <td>{data.people.find(person => person.id === gift.recipientId)?.name}</td>
+          <td>{gbp(gift.amount)}</td><td>{gbp(gift.exempt)}</td><td>{status}</td>
+          <td>{gbp(bandUsed)}</td><td>{status === 'Within 7 years' ? `${rate}%` : '—'}</td><td className="money">{gbp(tax)}</td>
+          <td className="no-print"><div className="actions">
+            <button className="btn" onClick={() => { setEditing(gift); refreshForm(key => key + 1); setError(''); }}>Edit</button>
+            <button className="btn" onClick={() => {
+              if (!window.confirm('Delete this gift?')) return;
+              setData(current => ({ ...current, inheritanceGifts: (current.inheritanceGifts ?? []).filter(row => row.id !== gift.id) }));
+              if (editing?.id === gift.id) { setEditing(undefined); refreshForm(key => key + 1); setError(''); }
+            }}>Delete</button>
+          </div></td>
+        </tr>)}</tbody>
+      </table></div> : <p className="sub">No cash gifts recorded.</p>}
+    </section>
+  </>;
+}
