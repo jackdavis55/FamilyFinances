@@ -125,3 +125,17 @@
 .cloud-controls {
   justify-content: flex-end;
 }
+
+.investment-totals th,
+.investment-totals td {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  border-top: 1px solid var(--line);
+}
+
+@media print {
+  .investment-totals {
+    display: table-row-group;
+  }
+}
