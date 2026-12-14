@@ -18,6 +18,7 @@ export function validateDataState(value: unknown): value is DataState {
   for (const a of data.accounts) {
     if (!a || typeof a.id !== 'string' || !a.id || accounts.has(a.id) || !people.has(a.personId) || typeof a.bank !== 'string' || typeof a.name !== 'string' || !['Fixed','Variable'].includes(a.interestType) || typeof a.taxable !== 'boolean') return false;
     for (const n of [a.rate,a.original,a.balance,a.accrued]) if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return false;
+    if (a.accrualStartDate !== undefined && (typeof a.accrualStartDate !== 'string' || !validGiftDate(a.accrualStartDate))) return false;
     accounts.add(a.id);
   }
   for (const row of [...data.payments, ...data.transactions]) {

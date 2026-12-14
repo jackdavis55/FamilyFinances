@@ -1,5 +1,5 @@
 import type { Account, Payment } from '../../types';
-import { anniversary, taxYear, taxYearRange } from '../utils/format';
+import { taxYear, taxYearRange } from '../utils/format';
 
 const millisecondsPerDay = 86_400_000;
 const timestamp = (date: string) => Date.parse(date);
@@ -30,31 +30,14 @@ export function estimatedInterest(account: Account, from: string, to: string): n
 }
 
 export function estimatedAccruedInterest(account: Account, asOf: string, lastPaymentDate?: string): number {
-  const { maturity, startDate } = account;
   if (!Number.isFinite(timestamp(asOf))) return 0;
 
-  const hasStart = Number.isFinite(timestamp(startDate));
-  const accrualStartDate = hasStart ? startDate : taxYearRange(taxYear(asOf)).from;
-
-  const paymentStart = lastPaymentDate && lastPaymentDate <= asOf && lastPaymentDate > accrualStartDate
-    ? lastPaymentDate : accrualStartDate;
-  if (!maturity || !Number.isFinite(timestamp(maturity))) {
-    return proratedInterest(account, paymentStart, asOf, 365);
-  }
-
-  const accrualEnd = maturity < asOf ? maturity : asOf;
-  if (account.frequency === 'At maturity' || !hasStart) {
-    return proratedInterest(account, paymentStart, accrualEnd, 365);
-  }
-
-  const yearOffset = Number(accrualEnd.slice(0, 4)) - Number(maturity.slice(0, 4));
-  const anniversaryThisYear = anniversary(maturity, yearOffset);
-  const cycleOffset = anniversaryThisYear <= accrualEnd ? yearOffset : yearOffset - 1;
-  const cycleStart = anniversary(maturity, cycleOffset);
-  const cycleEnd = anniversary(maturity, cycleOffset + 1);
-  const accrualStart = paymentStart > cycleStart ? paymentStart : cycleStart;
-  const cycleDays = (timestamp(cycleEnd) - timestamp(cycleStart)) / millisecondsPerDay;
-  return proratedInterest(account, accrualStart, accrualEnd, cycleDays);
+  const { accrualStartDate } = account;
+  const start = accrualStartDate || taxYearRange(taxYear(asOf)).from;
+  const paymentStart = lastPaymentDate && lastPaymentDate <= asOf && lastPaymentDate > start
+    ? lastPaymentDate : start;
+  const days = Math.max(0, (timestamp(asOf) - timestamp(paymentStart)) / millisecondsPerDay);
+  return Math.round(account.balance * (account.rate / 100) * (days / 365) * 100) / 100;
 }
 
 export function paymentsForTaxYear(accountId: string, payments: Payment[], from: string, to: string) {
