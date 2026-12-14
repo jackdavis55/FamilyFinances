@@ -139,3 +139,8 @@
     display: table-row-group;
   }
 }
+
+.family-investment-value {
+  font-size: clamp(15px, 1.55vw, 24px);
+  overflow-wrap: anywhere;
+}
