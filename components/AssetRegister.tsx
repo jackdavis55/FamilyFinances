@@ -2,7 +2,8 @@
 
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import type { DataState, FinancialAsset } from '../types';
+import type { CompanyAsset, DataState, FinancialAsset, Sipp } from '../types';
+import { companyInstitution, sippProvider } from '../lib/calculations/institutions';
 import { gbp } from '../lib/utils/format';
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   openFamily: () => void;
 };
 
-type RegisterRow = FinancialAsset & { personId?: string };
+type RegisterRow = FinancialAsset & Partial<Pick<Sipp, 'personId' | 'provider'> & Pick<CompanyAsset, 'institution'>>;
 
 const halfPenny = new Intl.NumberFormat('en-GB', {
   style: 'currency',
@@ -43,6 +44,8 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
     const rawValue = String(form.get('value')).trim();
     const value = Number(rawValue);
     const notes = String(form.get('notes')).trim();
+    const institution = String(form.get('institution') ?? '').trim();
+    const provider = String(form.get('provider') ?? '').trim();
     const personId = String(form.get('personId') ?? '');
     if (!name || !rawValue || !Number.isFinite(value) || value < 0
       || value > 999999999999 || Number(value.toFixed(2)) !== value
@@ -53,8 +56,8 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
 
     const asset = { id: editing?.id ?? crypto.randomUUID(), name, value, notes };
     setData(current => company
-      ? { ...current, companyAssets: [...(current.companyAssets ?? []).filter(row => row.id !== asset.id), asset] }
-      : { ...current, sipps: [...(current.sipps ?? []).filter(row => row.id !== asset.id), { ...asset, personId }] });
+      ? { ...current, companyAssets: [...(current.companyAssets ?? []).filter(row => row.id !== asset.id), { ...asset, institution: institution || undefined }] }
+      : { ...current, sipps: [...(current.sipps ?? []).filter(row => row.id !== asset.id), { ...asset, personId, provider: provider || undefined }] });
     setEditing(undefined);
   }
 
@@ -95,9 +98,17 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
       <form key={editing?.id ?? 'new'} onSubmit={save}>
         <div className="form-grid">
           <label className="form-field">
-            <span>{company ? 'Asset name' : 'Provider / pension name'}</span>
+            <span>{company ? 'Asset name' : 'Pension name'}</span>
             <input name="name" defaultValue={editing?.name} required />
           </label>
+          {company && <label className="form-field">
+            <span>Financial institution (if applicable)</span>
+            <input name="institution" defaultValue={editing ? companyInstitution(editing) : ''} />
+          </label>}
+          {!company && <label className="form-field">
+            <span>Provider</span>
+            <input name="provider" defaultValue={editing ? sippProvider(editing) : ''} required />
+          </label>}
           {!company && <label className="form-field">
             <span>Account holder</span>
             <select name="personId" defaultValue={editing?.personId ?? ''} required>
@@ -125,14 +136,16 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
       {rows.length ? <div className="table-scroll"><table>
         <thead><tr>
           <th scope="col">{company ? 'Asset' : 'Provider / pension name'}</th>
-          {!company && <th scope="col">Account holder</th>}
+          {!company && <><th scope="col">Provider</th><th scope="col">Account holder</th></>}
+          {company && <th scope="col">Institution</th>}
           <th scope="col">Current value</th>
           <th scope="col">Notes</th>
           <th scope="col" className="no-print">Actions</th>
         </tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
           <td className="strong">{row.name}</td>
-          {!company && <td>{data.people.find(person => person.id === row.personId)?.name}</td>}
+          {!company && <><td>{sippProvider(row)}</td><td>{data.people.find(person => person.id === row.personId)?.name}</td></>}
+          {company && <td>{companyInstitution(row) ?? '—'}</td>}
           <td className="money">{gbp(row.value)}</td>
           <td>{row.notes || '—'}</td>
           <td className="no-print"><div className="actions">

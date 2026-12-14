@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { DataState, InheritanceEstate, InheritanceGift } from '../types';
-import { estimateParentInheritance, ukToday, validGiftDate } from '../lib/calculations/inheritance';
-import { gbp, ukDate } from '../lib/utils/format';
+import { estimateParentInheritance, validGiftDate } from '../lib/calculations/inheritance';
+import { gbp, ukDate, ukToday } from '../lib/utils/format';
+
+const pensionRulesStart = '2027-04-06';
 
 export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
   data: DataState;
@@ -12,6 +14,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
   openFamily: () => void;
 }) {
   const [today, setToday] = useState(ukToday);
+  const [includeFuturePensionRules, setIncludeFuturePensionRules] = useState(true);
   const [editing, setEditing] = useState<InheritanceGift>();
   const [formKey, refreshForm] = useState(0);
   const [error, setError] = useState('');
@@ -24,18 +27,25 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
   const children = data.people.filter(person => person.role === 'Child');
   const gifts = data.inheritanceGifts ?? [];
   const estates = data.inheritanceEstates ?? [];
+  const hasParentSipps = data.sipps?.some(sipp => parents.some(parent => parent.id === sipp.personId));
+  const pensionRulesInForce = today >= pensionRulesStart;
+  const futureScenario = !pensionRulesInForce && hasParentSipps && includeFuturePensionRules;
+  const estimateDate = futureScenario ? pensionRulesStart : today;
+  const includeSipps = pensionRulesInForce || futureScenario;
   const estimates = parents.map(parent => {
     const savings = data.accounts.filter(account => account.personId === parent.id)
       .reduce((sum, account) => sum + account.balance + account.accrued, 0);
     const override = estates.find(estate => estate.personId === parent.id);
     const propertyValue = override?.propertyValue ?? 0;
-    return { parent, savings, override, propertyValue, ...estimateParentInheritance(
-      (override?.netValue ?? savings) + propertyValue, gifts.filter(gift => gift.donorId === parent.id), today,
+    const pensionValue = (data.sipps ?? []).reduce((sum, sipp) => sipp.personId === parent.id ? sum + sipp.value : sum, 0);
+    const pensionAdded = includeSipps && !override?.netValueIncludesSipps ? pensionValue : 0;
+    return { parent, savings, override, propertyValue, pensionValue, pensionAdded, ...estimateParentInheritance(
+      (override?.netValue ?? savings) + propertyValue + pensionAdded, gifts.filter(gift => gift.donorId === parent.id), estimateDate,
     ) };
   });
   const rows = estimates.flatMap(estimate => estimate.rows)
     .sort((a, b) => b.gift.date.localeCompare(a.gift.date));
-  const sum = (key: 'propertyValue' | 'estateWithGifts' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
+  const sum = (key: 'pensionAdded' | 'pensionValue' | 'propertyValue' | 'estateWithGifts' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
     gbp(estimates.reduce((total, estimate) => total + estimate[key], 0));
 
   function saveGift(event: React.FormEvent<HTMLFormElement>) {
@@ -83,6 +93,9 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
           ...existing,
           personId: parent.id,
           [field]: value === '' ? undefined : Number(value),
+          netValueIncludesSipps: field === 'netValue'
+            ? (value !== '' && form.has(`includes-sipps-${parent.id}`) ? true : undefined)
+            : existing?.netValueIncludesSipps,
         };
         return estate.netValue === undefined && estate.propertyValue === undefined ? [] : [estate];
       }),
@@ -90,11 +103,22 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
   }
 
   return <>
-    {parents.length === 2 && <section className="grid layout2" aria-label="Current inheritance tax summary">
+    {hasParentSipps && <section className="card section">
+      <div className="card-head"><h2>SIPPs and Inheritance Tax</h2></div>
+      {!pensionRulesInForce && <label className="no-print">
+        <input type="checkbox" checked={includeFuturePensionRules} onChange={event => setIncludeFuturePensionRules(event.target.checked)} /> Apply the rules from 6 April 2027
+      </label>}
+      <p className="sub">{includeSipps
+        ? 'This estimate treats the recorded SIPP balances as unused pension funds in scope.'
+        : 'The current-rules estimate assumes discretionary SIPP benefits. Include any pension value already in scope in the parent’s saved net estate.'}{' '}
+        <a className="link" href="https://www.gov.uk/government/publications/inheritance-tax-on-pensions-technical-note/technical-note-inheritance-tax-on-pensions">HMRC guidance on pension inheritance tax</a>
+      </p>
+    </section>}
+    {parents.length === 2 && <section className="grid layout2" aria-label="Inheritance tax summary">
       <div className="card">
-        <h2 className="stat-title">Current parents’ estate value</h2>
+        <h2 className="stat-title">Parents’ estate in this estimate</h2>
         <div className="stat-value">{sum('netEstate')}</div>
-        <p className="stat-foot">Net assets and property held by both parents as of {ukDate(today)}.</p>
+        <p className="stat-foot">Uses current asset values and an assumed date of death of {ukDate(estimateDate)}.</p>
         <p className="stat-foot">Including recorded non-exempt gifts within seven years, the value considered for IHT is <strong>{sum('estateWithGifts')}</strong>.</p>
       </div>
       <div className="card">
@@ -105,21 +129,24 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
     </section>}
     <section className="card section">
       <div className="card-head"><h2>Parents’ estate values</h2><span>As of {ukDate(today)}</span></div>
-      <p className="sub">The estimate assumes both parents die today and each leaves a separate estate. Only recorded, non-exempt gifts within seven years enter the calculation. Children’s balances and earnings are excluded.</p>
+      <p className="sub">The estimate assumes both parents die on {ukDate(estimateDate)} and each leaves a separate estate. Only recorded, non-exempt gifts within seven years enter the calculation. Children’s balances and earnings are excluded.</p>
       {parents.length !== 2 && <div className="notice">Assign the Parent category to exactly two family members to show the combined estimate. <button className="link" onClick={openFamily}>Manage family members</button></div>}
       <div className="print-only">
         {estimates.map(({ parent, savings, override }) => <div className="mat-row" key={parent.id}>
-          <span>{parent.name} · excluding property</span><strong>{gbp(override?.netValue ?? savings)}</strong>
+          <span>{parent.name} · excluding property{override?.netValueIncludesSipps ? ', including recorded SIPPs' : ''}</span><strong>{gbp(override?.netValue ?? savings)}</strong>
         </div>)}
       </div>
       {parents.length > 0 && <form onSubmit={event => saveEstateValues(event, 'netValue')}>
-        <p className="sub">Enter each parent’s total net value of assets they still own, with property entered in the section below. Include bank accounts, investments, valuables and other assets that form part of their estate, less any debts you have yet to account for. Leave blank to use tracked balances and accrued interest for this part of the estate.</p>
+        <p className="sub">Enter each parent’s total net value of assets they still own, with property entered in the section below. Leave SIPP balances out of this amount when the app adds them automatically, or tick the box if they are already included. Include bank accounts, investments, valuables and other assets that form part of their estate, less any debts you have yet to account for. Leave blank to use tracked balances and accrued interest for this part of the estate.</p>
         <p className="sub"><a className="link" href="https://www.gov.uk/valuing-estate-of-someone-who-died/estimate-estate-value">GOV.UK guide to valuing the estate</a></p>
         <div className="form-grid">
-          {estimates.map(({ parent, savings, override }) => <label className="form-field" key={parent.id}>
-            <span>{parent.name} · net estate excluding property (£)</span>
-            <input className="field" name={parent.id} type="number" min="0" max="999999999999" step="0.01" defaultValue={override?.netValue} placeholder={String(Math.round(savings * 100) / 100)} />
-          </label>)}
+          {estimates.map(({ parent, savings, override }) => <div key={parent.id}>
+            <label className="form-field">
+              <span>{parent.name} · net estate excluding property (£)</span>
+              <input className="field" name={parent.id} type="number" min="0" max="999999999999" step="0.01" defaultValue={override?.netValue} placeholder={String(Math.round(savings * 100) / 100)} />
+            </label>
+            <label className="sub"><input type="checkbox" name={`includes-sipps-${parent.id}`} defaultChecked={override?.netValueIncludesSipps} /> Saved net estate already includes recorded SIPPs</label>
+          </div>)}
         </div>
         <div className="form-foot"><button className="btn primary">Save estate values</button></div>
       </form>}
@@ -151,6 +178,8 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
         <tbody>
           {([
             ['Property included in estate', 'propertyValue'],
+            ['Recorded SIPP balances', 'pensionValue'],
+            ['SIPP value added to net estate', 'pensionAdded'],
             ['Estate plus gifts in scope', 'estateWithGifts'],
             ['Less non-exempt gifts within seven years', 'counted'],
             ['Remaining net estate', 'netEstate'],

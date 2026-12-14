@@ -1,3 +1,48 @@
-import type {Account,Payment,Rate} from '../../types';
-export function estimatedInterest(account:Account,from:string,to:string):number{const start=new Date(from+'T00:00:00'),end=new Date(to+'T00:00:00');if(end<=start)return 0;const rates=(account.rates?.length?account.rates:[{date:account.startDate,rate:account.rate}]).slice().sort((a,b)=>a.date.localeCompare(b.date));let total=0;for(let i=0;i<rates.length;i++){const r=rates[i] as Rate;const segStart=new Date(Math.max(start.getTime(),new Date(r.date+'T00:00:00').getTime()));const segEnd=new Date(Math.min(end.getTime(),rates[i+1]?new Date(rates[i+1].date+'T00:00:00').getTime():end.getTime()));if(segEnd>segStart)total+=account.balance*r.rate/100*((segEnd.getTime()-segStart.getTime())/86400000)/365;}return Math.round(total*100)/100;}
-export function paymentsForTaxYear(accountId:string,payments:Payment[],from:string,to:string){return payments.filter(p=>p.accountId===accountId&&p.date>=from&&p.date<=to).reduce((n,p)=>n+p.amount,0)}
+import type { Account, Payment } from '../../types';
+import { anniversary } from '../utils/format';
+
+const millisecondsPerDay = 86_400_000;
+const timestamp = (date: string) => Date.parse(date);
+
+function proratedInterest(account: Account, from: string, to: string, annualDays: number): number {
+  const start = timestamp(from);
+  const end = timestamp(to);
+  if (end <= start) return 0;
+
+  const rates = (account.rates?.length ? account.rates : [{ date: account.startDate, rate: account.rate }])
+    .slice().sort((a, b) => a.date.localeCompare(b.date));
+  let total = 0;
+  for (const [index, rate] of rates.entries()) {
+    const segmentStart = Math.max(start, timestamp(rate.date));
+    const nextRate = rates[index + 1];
+    const segmentEnd = nextRate ? Math.min(end, timestamp(nextRate.date)) : end;
+    if (segmentEnd > segmentStart) {
+      const days = (segmentEnd - segmentStart) / millisecondsPerDay;
+      total += account.balance * (rate.rate / 100) * (days / annualDays);
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
+export function estimatedInterest(account: Account, from: string, to: string): number {
+  return proratedInterest(account, from, to, 365);
+}
+
+export function estimatedAccruedInterest(account: Account, asOf: string): number {
+  const { maturity, startDate } = account;
+  if (!maturity || !Number.isFinite(timestamp(maturity)) || !Number.isFinite(timestamp(asOf))) return 0;
+
+  const yearOffset = Number(asOf.slice(0, 4)) - Number(maturity.slice(0, 4));
+  const anniversaryThisYear = anniversary(maturity, yearOffset);
+  const cycleOffset = anniversaryThisYear <= asOf ? yearOffset : yearOffset - 1;
+  const cycleStart = anniversary(maturity, cycleOffset);
+  const cycleEnd = anniversary(maturity, cycleOffset + 1);
+  const accrualStart = startDate > cycleStart ? startDate : cycleStart;
+  const cycleDays = (timestamp(cycleEnd) - timestamp(cycleStart)) / millisecondsPerDay;
+  return proratedInterest(account, accrualStart, asOf, cycleDays);
+}
+
+export function paymentsForTaxYear(accountId: string, payments: Payment[], from: string, to: string) {
+  return payments.filter(p => p.accountId === accountId && p.date >= from && p.date <= to)
+    .reduce((sum, payment) => sum + payment.amount, 0);
+}

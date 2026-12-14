@@ -1,25 +1,12 @@
 import type { InheritanceGift } from '../../types';
+import { anniversary } from '../utils/format';
 
 const NIL_RATE_BAND = 32_500_000;
 const toPence = (value: number) => Math.round(value * 100);
-const ukCalendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/London', dateStyle: 'short' });
-
-export function ukToday() {
-  return ukCalendar.format(new Date());
-}
-
 export function validGiftDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
   const parsed = new Date(date);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
-}
-
-function anniversary(date: string, years: number) {
-  const [year, month, day] = date.split('-').map(Number);
-  const targetYear = year + years;
-  const leap = targetYear % 4 === 0 && (targetYear % 100 !== 0 || targetYear % 400 === 0);
-  const targetDay = month === 2 && day === 29 && !leap ? 28 : day;
-  return [String(targetYear).padStart(4, '0'), String(month).padStart(2, '0'), String(targetDay).padStart(2, '0')].join('-');
 }
 
 export function estimateParentInheritance(netEstate: number, gifts: InheritanceGift[], today: string) {

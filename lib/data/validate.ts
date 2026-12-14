@@ -45,7 +45,9 @@ export function validateDataState(value: unknown): value is DataState {
       if (!estate || roles.get(estate.personId) !== 'Parent' || ids.has(estate.personId)
         || (estate.netValue === undefined && estate.propertyValue === undefined)
         || (estate.netValue !== undefined && !validMoney(estate.netValue))
-        || (estate.propertyValue !== undefined && !validMoney(estate.propertyValue))) return false;
+        || (estate.propertyValue !== undefined && !validMoney(estate.propertyValue))
+        || (estate.netValueIncludesSipps !== undefined && typeof estate.netValueIncludesSipps !== 'boolean')
+        || (estate.netValueIncludesSipps && estate.netValue === undefined)) return false;
       ids.add(estate.personId);
     }
   }
@@ -60,6 +62,9 @@ export function validateDataState(value: unknown): value is DataState {
       ids.add(asset.id);
     }
   }
-  if (data.sipps?.some(sipp => !people.has(sipp.personId))) return false;
+  if (data.companyAssets?.some(asset => asset.institution !== undefined
+    && (typeof asset.institution !== 'string' || !asset.institution.trim()))) return false;
+  if (data.sipps?.some(sipp => !people.has(sipp.personId)
+    || (sipp.provider !== undefined && (typeof sipp.provider !== 'string' || !sipp.provider.trim())))) return false;
   return true;
 }
