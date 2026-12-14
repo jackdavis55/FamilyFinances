@@ -4,7 +4,7 @@ import { useState, type Dispatch, type FormEvent, type SetStateAction } from 're
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { CompanyAsset, DataState, FinancialAsset, Sipp } from '../types';
 import { companyInstitution, sippProvider } from '../lib/calculations/institutions';
-import { defaultSippRate, validSippRate } from '../lib/calculations/pensions';
+import { annualSippInterest, defaultSippRate, validSippRate } from '../lib/calculations/pensions';
 import { gbp, gbpWithHalfPence } from '../lib/utils/format';
 
 type Props = {
@@ -154,7 +154,7 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
           <td className="money">{gbp(row.value)}</td>
           {!company && <>
             <td>{row.rate ?? defaultSippRate}%</td>
-            <td className="money">{gbp(row.value * ((row.rate ?? defaultSippRate) / 100))}</td>
+            <td className="money">{gbp(annualSippInterest(row))}</td>
           </>}
           <td>{row.notes || '—'}</td>
           <td className="no-print"><div className="actions">
