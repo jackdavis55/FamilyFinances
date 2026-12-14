@@ -1,8 +1,8 @@
 'use client';
-import {useEffect,useMemo,useState,type Dispatch,type ReactNode,type SetStateAction} from 'react';import {Activity,ArrowDownRight,ArrowUpRight,Building2,BriefcaseBusiness,CalendarDays,ChartNoAxesCombined,Check,ChevronDown,Download,FileText,Filter,HandCoins,House,Landmark,Menu,MoreHorizontal,Pencil,PiggyBank,Plus,Printer,RefreshCw,Search,Settings,ShieldCheck,Trash2,Users,Wallet,X} from 'lucide-react';import {Area,AreaChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';import {validateDataState} from '../lib/data/validate';import type {Account,DataState,FamilyRole,Payment,Person,Transaction} from '../types';import {gbp,ukDate,ukToday,taxYearRange} from '../lib/utils/format';import {estimatedAccruedInterest,estimatedInterest} from '../lib/calculations/interest';
+import {useEffect,useMemo,useState,type Dispatch,type ReactNode,type SetStateAction} from 'react';import {Activity,ArrowDownRight,ArrowUpRight,Building2,BriefcaseBusiness,CalendarDays,ChartNoAxesCombined,Check,ChevronDown,Download,FileText,Filter,HandCoins,House,Landmark,Menu,MoreHorizontal,Pencil,PiggyBank,Plus,Printer,RefreshCw,Search,Settings,ShieldCheck,Trash2,Users,Wallet,X} from 'lucide-react';import {Area,AreaChart,CartesianGrid,Cell,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';import {validateDataState} from '../lib/data/validate';import type {Account,DataState,FamilyRole,Payment,Person,Transaction} from '../types';import {gbp,gbpWithHalfPence,ukDate,ukToday,taxYearRange} from '../lib/utils/format';import {estimatedAccruedInterest,estimatedInterest} from '../lib/calculations/interest';
 import InheritanceTaxPlanning from './InheritanceTaxPlanning';
 import AssetRegister from './AssetRegister';
-import { institutionTotals, sippProvider } from '../lib/calculations/institutions';
+import { companyInstitution, institutionTotals, sippProvider } from '../lib/calculations/institutions';
 type Page='Dashboard'|'All Investments'|'Family Members'|'Financial Institutes'|'Interest & Payments'|'Maturities'|'Tax Reports'|'Inheritance Tax Planning'|'Limited Company Assets'|'Pensions SIPP'|'Settings';
 const nav:{name:Page;icon:any}[]=[{name:'Dashboard',icon:House},{name:'All Investments',icon:Wallet},{name:'Family Members',icon:Users},{name:'Financial Institutes',icon:Landmark},{name:'Interest & Payments',icon:HandCoins},{name:'Maturities',icon:CalendarDays},{name:'Tax Reports',icon:FileText},{name:'Inheritance Tax Planning',icon:ShieldCheck},{name:'Limited Company Assets',icon:BriefcaseBusiness},{name:'Pensions SIPP',icon:PiggyBank},{name:'Settings',icon:Settings}];
 const today='2026-11-16';const thisTaxYear='2026/27';const shortCurrency=(n:number)=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP',maximumFractionDigits:0}).format(n);
@@ -26,6 +26,19 @@ const companyShare = (member?: Person) => hasTwoParents && member?.role === 'Par
 const memberCapital = (member: Person) => accounts.reduce((total, account) =>
   account.personId === member.id ? total + account.balance : total, companyShare(member));
 const fy=taxYearRange(taxYear);const paid=(a:Account)=>payments.filter(p=>p.accountId===a.id&&p.date>=fy.from&&p.date<=fy.to).reduce((s,p)=>s+p.amount,0);const grossEstimate=(a:Account)=>estimatedInterest(a,fy.from,fy.to);const reportPersonId=taxPersonId||people[0]?.id||'';const taxAccounts=accounts.filter(a=>a.personId===reportPersonId);const personPaid=taxAccounts.reduce((s,a)=>s+paid(a),0);const personTaxable=taxAccounts.filter(a=>a.taxable).reduce((s,a)=>s+paid(a),0);const personExempt=taxAccounts.filter(a=>!a.taxable).reduce((s,a)=>s+paid(a),0);const personAccrued=taxAccounts.reduce((s,a)=>s+a.accrued,0);const familyBalance=accounts.reduce((s,a)=>s+a.balance,0)+companyCapital;const accrued=accounts.reduce((s,a)=>s+a.accrued,0);const familyPaid=accounts.reduce((s,a)=>s+paid(a),0);const taxablePaid=accounts.filter(a=>a.taxable).reduce((s,a)=>s+paid(a),0);const earned=accounts.reduce((s,a)=>s+paid(a)+a.accrued,0);
+const companyShares = useMemo(() => {
+  const parents = people.filter(member => member.role === 'Parent');
+  if (parents.length !== 2) return [];
+  return parents.flatMap(parent => (data.companyAssets ?? []).map(asset => ({
+    id: asset.id,
+    personId: parent.id,
+    name: asset.name,
+    bank: companyInstitution(asset) ?? 'Limited Company',
+    type: 'Company asset share',
+    value: Math.round(asset.value * 100) / 200,
+  })));
+}, [people, data.companyAssets]);
+
 const filteredInvestments = useMemo(() => {
   const matches = (item: { personId: string; name: string; bank: string; type: string }) => {
     const holder = person(item.personId);
@@ -39,10 +52,14 @@ const filteredInvestments = useMemo(() => {
   return {
     accounts: accounts.filter(matches),
     sipps: (data.sipps ?? []).filter(sipp => matches({ ...sipp, bank: sippProvider(sipp), type: 'SIPP' })),
+    companyShares: companyShares.filter(matches),
   };
-}, [accounts, data.sipps, query, memberFilter, roleFilter, bankFilter, typeFilter, personId, data.people]);
-const investmentInstitutions = [...new Set([...accounts.map(a => a.bank), ...(data.sipps ?? []).map(sippProvider)])];
-const investmentTypes = [...new Set([...accounts.map(a => a.type), ...(data.sipps?.length ? ['SIPP'] : [])])];
+}, [accounts, data.sipps, companyShares, query, memberFilter, roleFilter, bankFilter, typeFilter, personId, data.people]);
+const investmentInstitutions = [...new Set([...accounts.map(a => a.bank), ...(data.sipps ?? []).map(sippProvider), ...companyShares.map(share => share.bank)])];
+const investmentTypes = [...new Set([...accounts.map(a => a.type), ...(data.sipps?.length ? ['SIPP'] : []), ...companyShares.map(share => share.type)])];
+const investmentBalance = filteredInvestments.accounts.reduce((total, account) => total + account.balance, 0)
+  + filteredInvestments.sipps.reduce((total, sipp) => total + sipp.value, 0)
+  + filteredInvestments.companyShares.reduce((total, share) => total + share.value, 0);
 const familyData=people.map(p=>({name:p.name.split(' ')[0],value:memberCapital(p)}));const institutions=institutionTotals(accounts, data.sipps, data.companyAssets);const bankData=[...institutions].sort((a,b)=>b.value-a.value).slice(0,5);const colors=['#4f8f68','#86b99a','#bfd7c6','#d7e7dc'];
 function saveAccount(form:FormData){const personId=String(form.get('personId'));const start=String(form.get('startDate'));const months=Number(form.get('termMonths'))||undefined;const manual=String(form.get('maturity')||'');const rate=Number(form.get('rate'));const interestType=form.get('interestType') as 'Fixed'|'Variable';const rateDate=String(form.get('rateDate')||today);const rates=interestType==='Variable'?(editing?.rates||[]).filter((r:any)=>r.date!==rateDate).concat({date:rateDate,rate}).sort((a:any,b:any)=>a.date.localeCompare(b.date)):undefined;const account:Account={id:editing?.id||`a${Date.now()}`,personId,bank:String(form.get('bank')),name:String(form.get('name')),ref:String(form.get('ref')),type:String(form.get('type')),interestType,rate,frequency:String(form.get('frequency')),destination:String(form.get('destination')),original:Number(form.get('original')),balance:Number(form.get('balance')),accrued:Number(form.get('accrued')),openDate:String(form.get('openDate')),startDate:start,termMonths:months,maturity:manual||(months?new Date(new Date(start).setMonth(new Date(start).getMonth()+months)).toISOString().slice(0,10):undefined),taxable:form.get('taxable')==='true',taxCategory:form.get('taxable')==='true'?'Standard taxable savings':'Cash ISA',rates};setData(d=>({...d,accounts:editing?d.accounts.map(x=>x.id===editing.id?account:x):[account,...d.accounts]}));setModal(null);setEditing(null);notify(editing?'Investment updated':'Investment added');}
 function removeAccount(a:Account){if(confirm(`Delete ${a.name}? Associated payments and transactions will also be deleted.`)){setData(d=>({...d,accounts:d.accounts.filter(x=>x.id!==a.id),payments:d.payments.filter(x=>x.accountId!==a.id),transactions:d.transactions.filter(x=>x.accountId!==a.id)}));notify('Investment deleted')}}
@@ -77,15 +94,21 @@ return <div className="shell"><aside className="sidebar"><div className="brand">
   <td>—</td><td>—</td><td>—</td><td>—</td>
   <td className="no-print"><button type="button" className="link" onClick={()=>setPage('Pensions SIPP')}>View SIPPs</button></td>
 </tr>)}
+{filteredInvestments.companyShares.map(share => <tr key={`company-${share.personId}-${share.id}`}>
+  <td>{person(share.personId)?.name}</td>
+  <td><div className="strong">{share.name}</div><div className="muted" style={{fontSize:11.5,marginTop:4}}>{share.bank}</div></td>
+  <td>Company asset share (50%)</td><td>—</td><td className="money">{gbpWithHalfPence(share.value)}</td>
+  <td>—</td><td>—</td><td>—</td><td>—</td>
+  <td className="no-print"><button type="button" className="link" onClick={()=>setPage('Limited Company Assets')}>View company assets</button></td>
+</tr>)}
 </tbody><tfoot className="investment-totals"><tr>
   <th scope="row" colSpan={4}>Total for this selection</th>
-  <td className="money">{gbp(filteredInvestments.accounts.reduce((total, account) => total + account.balance,
-    filteredInvestments.sipps.reduce((total, sipp) => total + sipp.value, 0)))}</td>
+  <td className="money">{gbpWithHalfPence(investmentBalance)}</td>
   <td className="money">{gbp(filteredInvestments.accounts.reduce((total, account) => total + account.accrued, 0))}</td>
   <td className="money">{gbp(filteredInvestments.accounts.reduce((total, account) => total + paid(account), 0))}</td>
   <td colSpan={2}></td>
   <td className="no-print"></td>
-</tr></tfoot></table>{!filteredInvestments.accounts.length && !filteredInvestments.sipps.length&&<div className="empty">No investments match your filters.</div>}</div>
+</tr></tfoot></table>{!filteredInvestments.accounts.length && !filteredInvestments.sipps.length && !filteredInvestments.companyShares.length&&<div className="empty">No investments match your filters.</div>}</div>
 <EstimatedInterestTotal accounts={filteredInvestments.accounts}/></>}
 {page==='Family Members'&&<><div className="no-print" style={{display:'flex',justifyContent:'flex-end',marginBottom:14}}><button className="btn primary" onClick={()=>{setEditing(null);setModal('person')}}><Plus size={14}/> Add family member</button></div><div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))'}}>{people.map(p=>{const own=accounts.filter(a=>a.personId===p.id);return <section className="card" key={p.id}><div className="card-head"><div style={{display:'flex',alignItems:'center',gap:10}}><div className="avatar">{p.name.split(' ').map(x=>x[0]).join('')}</div><div><div className="strong">{p.name}</div><div className="muted" style={{fontSize:11.5}}>{p.role??'Uncategorised'} · {p.active?'Active':'Inactive'} · {own.length} accounts</div></div></div><button className="icon-btn" onClick={()=>{setEditing(p);setModal('person')}}><Pencil size={14}/></button></div><div style={{fontSize:23,fontWeight:700,margin:'22px 0 5px'}}>{gbp(memberCapital(p))}</div><div className="muted" style={{fontSize:11.5}}>Total investments</div>{companyShare(p) > 0 && <div className="muted" style={{fontSize:11.5}}>Includes {gbp(companyShare(p))} in company capital</div>}<div className="no-print" style={{display:'flex',gap:8,marginTop:18}}><button className="btn" onClick={()=>{setPersonId(p.id);setPage('Dashboard')}}>View dashboard</button><button className="icon-btn" title="Delete" onClick={()=>{if(data.inheritanceGifts?.some(g=>g.donorId===p.id||g.recipientId===p.id)||data.inheritanceEstates?.some(e=>e.personId===p.id)){alert('Remove this member’s recorded gifts and saved estate or property values before deleting them.');return}if(own.length || data.sipps?.some(sipp=>sipp.personId===p.id)){alert('Move or delete this member’s accounts and SIPPs before deleting them.');return}if(confirm(`Delete ${p.name}?`)){setData(d=>({...d,people:d.people.filter(x=>x.id!==p.id)}));notify('Family member deleted')}}}><Trash2 size={14}/></button></div></section>})}</div></>}
 {page==='Financial Institutes'&&<div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))'}}>

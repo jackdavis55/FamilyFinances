@@ -4,7 +4,7 @@ import { useState, type Dispatch, type FormEvent, type SetStateAction } from 're
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { CompanyAsset, DataState, FinancialAsset, Sipp } from '../types';
 import { companyInstitution, sippProvider } from '../lib/calculations/institutions';
-import { gbp } from '../lib/utils/format';
+import { gbp, gbpWithHalfPence } from '../lib/utils/format';
 
 type Props = {
   kind: 'company' | 'pensions';
@@ -15,12 +15,6 @@ type Props = {
 
 type RegisterRow = FinancialAsset & Partial<Pick<Sipp, 'personId' | 'provider'> & Pick<CompanyAsset, 'institution'>>;
 
-const halfPenny = new Intl.NumberFormat('en-GB', {
-  style: 'currency',
-  currency: 'GBP',
-  minimumFractionDigits: 3,
-});
-
 export default function AssetRegister({ kind, data, setData, openFamily }: Props) {
   const [editing, setEditing] = useState<RegisterRow | null>();
   const [error, setError] = useState('');
@@ -29,8 +23,7 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
   const rows: RegisterRow[] = (company ? data.companyAssets : data.sipps) ?? [];
   const parents = data.people.filter(person => person.role === 'Parent');
   const totalPence = rows.reduce((total, row) => total + Math.round(row.value * 100), 0);
-  const halfValue = totalPence / 200;
-  const share = totalPence % 2 === 0 ? gbp(halfValue) : halfPenny.format(halfValue);
+  const share = gbpWithHalfPence(totalPence / 200);
 
   function openForm(row: RegisterRow | null) {
     setError('');

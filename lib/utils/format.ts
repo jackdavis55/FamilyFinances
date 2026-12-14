@@ -16,3 +16,12 @@ export function anniversary(date: string, years: number) {
   const targetDay = month === 2 && day === 29 && !leap ? 28 : day;
   return [String(targetYear).padStart(4, '0'), String(month).padStart(2, '0'), String(targetDay).padStart(2, '0')].join('-');
 }
+
+const halfPennyCurrency = new Intl.NumberFormat('en-GB', {
+  style: 'currency',
+  currency: 'GBP',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 3,
+});
+
+export const gbpWithHalfPence = (value: number) => halfPennyCurrency.format(value);
