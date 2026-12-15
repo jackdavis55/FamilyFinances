@@ -54,24 +54,29 @@ function ExpenseTable({ expenses, filtered = false, onEdit }: {
     if (items) items.push(expense);
     else groups.set(category, [expense]);
   }
-  return <div className="table-scroll">
-    <table className="expense-table">
-      <thead><tr><th scope="col">Expense</th><th scope="col">Forecast per year</th><th scope="col">Notes</th>{onEdit && <th scope="col" className="no-print">Actions</th>}</tr></thead>
-      {Array.from(groups, ([category, items]) => <tbody key={category}>
-        <tr className="expense-category"><th scope="rowgroup" colSpan={onEdit ? 4 : 3}>{category}</th></tr>
-        {items.map((expense, index) => <tr key={index}>
-          <th scope="row">{expense.name}</th>
-          <td className="money">{gbp(expense.annualPence / 100)}</td><td>{expense.notes || '—'}</td>
-          {onEdit && <td className="no-print"><button type="button" className="btn" aria-label={`Edit ${expense.name} in ${category}`} onClick={() => onEdit(expense)}>Edit</button></td>}
-        </tr>)}
-        <tr>
-          <th scope="row">{category} subtotal</th>
-          <td className="money strong">{gbp(totalPence(items) / 100)}</td><td />
-          {onEdit && <td className="no-print" />}
-        </tr>
-      </tbody>)}
-      <tfoot><tr><th scope="row">{filtered ? 'Filtered annual total' : 'Annual total'}</th><td className="money strong">{gbp(totalPence(expenses) / 100)}</td><td />{onEdit && <td className="no-print" />}</tr></tfoot>
-    </table>
+  return <div>
+    {Array.from(groups, ([category, items]) => <details className="expense-category" key={category} open>
+      <summary>
+        <span>{category}</span>
+        <span className="money">{gbp(totalPence(items) / 100)}</span>
+      </summary>
+      <div className="table-scroll">
+        <table className="expense-table" aria-label={`${category} expenses`}>
+          <thead><tr><th scope="col">Expense</th><th scope="col">Forecast per year</th><th scope="col">Notes</th>{onEdit && <th scope="col" className="no-print">Actions</th>}</tr></thead>
+          <tbody>
+            {items.map((expense, index) => <tr key={index}>
+              <th scope="row">{expense.name}</th>
+              <td className="money">{gbp(expense.annualPence / 100)}</td><td>{expense.notes || '—'}</td>
+              {onEdit && <td className="no-print"><button type="button" className="btn" aria-label={`Edit ${expense.name} in ${category}`} onClick={() => onEdit(expense)}>Edit</button></td>}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </details>)}
+    <div className="expense-total strong">
+      <span>{filtered ? 'Filtered annual total' : 'Annual total'}</span>
+      <span className="money">{gbp(totalPence(expenses) / 100)}</span>
+    </div>
   </div>;
 }
 
@@ -180,7 +185,7 @@ export default function AnnualExpenditure({ expenses, onChange }: {
           Showing {visibleExpenses.length} of {expenses.length} expenses · {gbp(totalPence(visibleExpenses) / 100)} per year
         </p>}
         {visibleExpenses.length > 0
-          ? <ExpenseTable expenses={visibleExpenses} filtered={filtered} onEdit={openEditor} />
+          ? <ExpenseTable key={JSON.stringify([selectedCategory, query])} expenses={visibleExpenses} filtered={filtered} onEdit={openEditor} />
           : <p className="empty">No expenses match these filters.</p>}
       </> : <p className="sub">No forecast expenses yet.</p>}
     </section>

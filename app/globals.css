@@ -150,11 +150,28 @@
   margin-top: 16px;
 }
 
-.expense-table .expense-category th {
+.expense-category > summary {
   background: #eef5ef;
   color: #173f32;
+  cursor: pointer;
   font-size: 13px;
   font-weight: 700;
+  padding: 12px;
+}
+
+.expense-category {
+  margin-bottom: 8px;
+}
+
+.expense-category > summary .money {
+  float: right;
+}
+
+.expense-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
 }
 
 .expense-table th[scope="row"] {
@@ -164,7 +181,8 @@
   white-space: normal;
 }
 
-.expense-table tbody tr:last-child th,
-.expense-table tfoot th {
-  font-weight: 700;
+@media print {
+  .expense-category::details-content {
+    content-visibility: visible;
+  }
 }
