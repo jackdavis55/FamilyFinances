@@ -150,7 +150,18 @@
   margin-top: 16px;
 }
 
-.expense-category > summary {
+.expense-category > h3 {
+  margin: 0;
+}
+
+.expense-category > h3 button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  text-align: left;
   background: #eef5ef;
   color: #173f32;
   cursor: pointer;
@@ -163,8 +174,14 @@
   margin-bottom: 8px;
 }
 
-.expense-category > summary .money {
-  float: right;
+.expense-category-name::before {
+  content: "▾";
+  display: inline-block;
+  margin-right: 8px;
+}
+
+.expense-category button[aria-expanded="false"] .expense-category-name::before {
+  transform: rotate(-90deg);
 }
 
 .expense-total {
@@ -181,8 +198,8 @@
   white-space: normal;
 }
 
-@media print {
-  .expense-category::details-content {
-    content-visibility: visible;
+@media screen {
+  .expense-rows-collapsed {
+    display: none;
   }
 }

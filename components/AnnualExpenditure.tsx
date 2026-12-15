@@ -47,6 +47,7 @@ function ExpenseTable({ expenses, filtered = false, onEdit }: {
   filtered?: boolean;
   onEdit?: (expense: AnnualExpense) => void;
 }) {
+  const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(() => new Set());
   const groups = new Map<string, AnnualExpense[]>();
   for (const expense of expenses) {
     const category = expenseCategory(expense);
@@ -55,12 +56,21 @@ function ExpenseTable({ expenses, filtered = false, onEdit }: {
     else groups.set(category, [expense]);
   }
   return <div>
-    {Array.from(groups, ([category, items]) => <details className="expense-category" key={category} open>
-      <summary>
-        <span>{category}</span>
-        <span className="money">{gbp(totalPence(items) / 100)}</span>
-      </summary>
-      <div className="table-scroll">
+    {Array.from(groups, ([category, items]) => <section className="expense-category" key={category}>
+      <h3>
+        <button type="button" aria-expanded={!collapsedCategories.has(category)} onClick={() => {
+          setCollapsedCategories(current => {
+            const next = new Set(current);
+            if (next.has(category)) next.delete(category);
+            else next.add(category);
+            return next;
+          });
+        }}>
+          <span className="expense-category-name">{category}</span>
+          <span className="money">{gbp(totalPence(items) / 100)}</span>
+        </button>
+      </h3>
+      <div className={`table-scroll${collapsedCategories.has(category) ? ' expense-rows-collapsed' : ''}`}>
         <table className="expense-table" aria-label={`${category} expenses`}>
           <thead><tr><th scope="col">Expense</th><th scope="col">Forecast per year</th><th scope="col">Notes</th>{onEdit && <th scope="col" className="no-print">Actions</th>}</tr></thead>
           <tbody>
@@ -72,7 +82,7 @@ function ExpenseTable({ expenses, filtered = false, onEdit }: {
           </tbody>
         </table>
       </div>
-    </details>)}
+    </section>)}
     <div className="expense-total strong">
       <span>{filtered ? 'Filtered annual total' : 'Annual total'}</span>
       <span className="money">{gbp(totalPence(expenses) / 100)}</span>
