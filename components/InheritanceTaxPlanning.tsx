@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { Dispatch, SetStateAction } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { DataState, InheritanceEstate, InheritanceGift } from '../types';
 import { estimateParentInheritance, validGiftDate } from '../lib/calculations/inheritance';
 import { importInheritanceGifts } from '../lib/data/inheritance-gifts';
@@ -9,16 +9,19 @@ import { gbp, ukDate, ukToday } from '../lib/utils/format';
 
 const pensionRulesStart = '2027-04-06';
 
-export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
+export default function InheritanceTaxPlanning({ data, setData, openFamily, cloudControls }: {
   data: DataState;
   setData: Dispatch<SetStateAction<DataState>>;
   openFamily: () => void;
+  cloudControls?: ReactNode;
 }) {
   const [today, setToday] = useState(ukToday);
   const [includeFuturePensionRules, setIncludeFuturePensionRules] = useState(true);
   const [editing, setEditing] = useState<InheritanceGift>();
   const [formKey, refreshForm] = useState(0);
   const [error, setError] = useState('');
+  const [propertyError, setPropertyError] = useState('');
+  const [propertyApplied, setPropertyApplied] = useState(false);
   const [giftImport, setGiftImport] = useState<{ records: unknown }>();
   const [importMessage, setImportMessage] = useState('');
   useEffect(() => {
@@ -114,22 +117,37 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
   ) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const values = new Map<string, number | undefined>();
+    for (const parent of parents) {
+      const raw = String(form.get(parent.id) ?? '').trim().replace(/^£\s*/, '');
+      const value = Number(raw.replaceAll(',', ''));
+      if (field === 'propertyValue' && raw &&
+        (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(raw) || value > 999999999999)) {
+        setPropertyError(`Enter a valid property value for ${parent.name}, such as £250,000 or 250000.50.`);
+        return;
+      }
+      values.set(parent.id, raw ? value : undefined);
+    }
     setData(current => ({
       ...current,
       inheritanceEstates: parents.flatMap(parent => {
-        const value = form.get(parent.id);
+        const value = values.get(parent.id);
         const existing = current.inheritanceEstates?.find(estate => estate.personId === parent.id);
         const estate: InheritanceEstate = {
           ...existing,
           personId: parent.id,
-          [field]: value === '' ? undefined : Number(value),
+          [field]: value,
           netValueIncludesSipps: field === 'netValue'
-            ? (value !== '' && form.has(`includes-sipps-${parent.id}`) ? true : undefined)
+            ? (value !== undefined && form.has(`includes-sipps-${parent.id}`) ? true : undefined)
             : existing?.netValueIncludesSipps,
         };
         return estate.netValue === undefined && estate.propertyValue === undefined ? [] : [estate];
       }),
     }));
+    if (field === 'propertyValue') {
+      setPropertyError('');
+      setPropertyApplied(true);
+    }
   }
 
   return <>
@@ -190,15 +208,25 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
           <span>{parent.name}</span><strong>{gbp(override?.propertyValue ?? 0)}</strong>
         </div>)}
       </div>
-      <form onSubmit={event => saveEstateValues(event, 'propertyValue')}>
+      <form onSubmit={event => saveEstateValues(event, 'propertyValue')} onChange={() => {
+        setPropertyApplied(false);
+        setPropertyError('');
+      }}>
         <div className="form-grid">
           {estimates.map(({ parent, override }) => <label className="form-field" key={parent.id}>
             <span>{parent.name} · net property value (£)</span>
-            <input className="field" name={parent.id} type="number" min="0" max="999999999999" step="0.01" defaultValue={override?.propertyValue} placeholder="0" />
+            <input className="field" name={parent.id} type="text" inputMode="decimal" defaultValue={override?.propertyValue} placeholder="0" />
           </label>)}
         </div>
-        <div className="form-foot"><button className="btn primary">Save property values</button></div>
+        {propertyError && <p className="notice" role="alert">{propertyError}</p>}
+        <div className="form-foot"><button className="btn primary">{cloudControls ? 'Apply property values' : 'Save property values'}</button></div>
       </form>
+      {propertyApplied && <div className="no-print">
+        <p className="sub" role="status">{cloudControls
+          ? 'Property values applied to the estimate. Use Save changes to sync your edits to Supabase.'
+          : 'Property values updated in the estimate.'}</p>
+        {cloudControls && <div className="toolbar">{cloudControls}</div>}
+      </div>}
     </section>}
 
     {parents.length === 2 && <section className="card section">
