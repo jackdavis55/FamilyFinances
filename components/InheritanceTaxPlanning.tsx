@@ -152,9 +152,9 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
         <p className="stat-foot">Including recorded non-exempt gifts within seven years, the value considered for IHT is <strong>{sum('estateWithGifts')}</strong>.</p>
       </div>
       <div className="card">
-        <h2 className="stat-title">Estimated IHT on seven-year gifts</h2>
-        <div className="stat-value">{sum('giftTax')}</div>
-        <p className="stat-foot">Based on recorded gifts from the parents, after exemptions, their tax-free bands and taper relief. Children’s earnings and account balances are excluded.</p>
+        <h2 className="stat-title">Seven-year gifts added to the estate for IHT</h2>
+        <div className="stat-value">{sum('counted')}</div>
+        <p className="stat-foot">Recorded gifts from both parents within seven years of {ukDate(estimateDate)}, after recorded exemptions.</p>
       </div>
     </section>}
     <section className="card section">
