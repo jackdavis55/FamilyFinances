@@ -247,13 +247,6 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
     <section className="card section">
       <div className="card-head"><h2>Children’s gift history</h2></div>
       <p className="sub">Gift amounts show the source and date of money each child received. Investment balances are tracked separately.</p>
-      {children.map(child => {
-        const received = gifts.filter(gift => gift.recipientId === child.id);
-        return <div className="mat-row" key={child.id}>
-          <span>{child.name} · {received.length} {received.length === 1 ? 'gift' : 'gifts'}</span>
-          <strong>{gbp(received.reduce((total, gift) => total + gift.amount, 0))}</strong>
-        </div>;
-      })}
       <div className="no-print">
         <p className="sub">Imported gifts start with £0 recorded as exempt. Use Edit to enter any applicable exemption.</p>
         <div className="toolbar">
@@ -264,24 +257,33 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
         </div>
         {importMessage && <p className="notice" role="status">{importMessage}</p>}
       </div>
-      {rows.length ? <div className="table-scroll"><table>
-        <thead><tr>{['Date', 'From', 'To', 'Amount', 'Exempt', 'Status', 'Band used', 'Tax rate', 'Gift tax', 'Actions'].map(label => <th scope="col" key={label} className={label === 'Actions' ? 'no-print' : undefined}>{label}</th>)}</tr></thead>
-        <tbody>{rows.map(({ gift, rate, status, bandUsed, tax }) => <tr key={gift.id}>
-          <td>{ukDate(gift.date)}</td>
-          <td>{data.people.find(person => person.id === gift.donorId)?.name}</td>
-          <td>{data.people.find(person => person.id === gift.recipientId)?.name}</td>
-          <td>{gbp(gift.amount)}</td><td>{gbp(gift.exempt)}</td><td>{status}</td>
-          <td>{gbp(bandUsed)}</td><td>{status === 'Within 7 years' ? `${rate}%` : '—'}</td><td className="money">{gbp(tax)}</td>
-          <td className="no-print"><div className="actions">
-            <button className="btn" onClick={() => { setEditing(gift); refreshForm(key => key + 1); setError(''); }}>Edit</button>
-            <button className="btn" onClick={() => {
-              if (!window.confirm('Delete this gift?')) return;
-              setData(current => ({ ...current, inheritanceGifts: (current.inheritanceGifts ?? []).filter(row => row.id !== gift.id) }));
-              if (editing?.id === gift.id) { setEditing(undefined); refreshForm(key => key + 1); setError(''); }
-            }}>Delete</button>
-          </div></td>
-        </tr>)}</tbody>
-      </table></div> : <p className="sub">No cash gifts recorded.</p>}
+      {!children.length && <p className="sub">No children are recorded in the family workspace.</p>}
+      {children.map(child => {
+        const received = rows.filter(({ gift }) => gift.recipientId === child.id);
+        return <section key={child.id} aria-labelledby={`gifts-${child.id}`}>
+          <div className="mat-row">
+            <h3 id={`gifts-${child.id}`}>{child.name}</h3>
+            <span>{received.length} {received.length === 1 ? 'gift' : 'gifts'} · <strong>{gbp(received.reduce((total, { gift }) => total + gift.amount, 0))}</strong></span>
+          </div>
+          {received.length ? <div className="table-scroll"><table aria-labelledby={`gifts-${child.id}`}>
+            <thead><tr>{['Date', 'From', 'Amount', 'Exempt', 'Status', 'Band used', 'Tax rate', 'Gift tax', 'Actions'].map(label => <th scope="col" key={label} className={label === 'Actions' ? 'no-print' : undefined}>{label}</th>)}</tr></thead>
+            <tbody>{received.map(({ gift, rate, status, bandUsed, tax }) => <tr key={gift.id}>
+              <td>{ukDate(gift.date)}</td>
+              <td>{data.people.find(person => person.id === gift.donorId)?.name}</td>
+              <td>{gbp(gift.amount)}</td><td>{gbp(gift.exempt)}</td><td>{status}</td>
+              <td>{gbp(bandUsed)}</td><td>{status === 'Within 7 years' ? `${rate}%` : '—'}</td><td className="money">{gbp(tax)}</td>
+              <td className="no-print"><div className="actions">
+                <button className="btn" onClick={() => { setEditing(gift); refreshForm(key => key + 1); setError(''); }}>Edit</button>
+                <button className="btn" onClick={() => {
+                  if (!window.confirm('Delete this gift?')) return;
+                  setData(current => ({ ...current, inheritanceGifts: (current.inheritanceGifts ?? []).filter(row => row.id !== gift.id) }));
+                  if (editing?.id === gift.id) { setEditing(undefined); refreshForm(key => key + 1); setError(''); }
+                }}>Delete</button>
+              </div></td>
+            </tr>)}</tbody>
+          </table></div> : <p className="sub">No cash gifts recorded.</p>}
+        </section>;
+      })}
     </section>
   </>;
 }
