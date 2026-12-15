@@ -5,9 +5,10 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { DataState, InheritanceEstate, InheritanceGift } from '../types';
 import { estimateParentInheritance, validGiftDate } from '../lib/calculations/inheritance';
 import { importInheritanceGifts } from '../lib/data/inheritance-gifts';
-import { gbp, ukDate, ukToday } from '../lib/utils/format';
+import { anniversary, gbp, ukDate, ukToday } from '../lib/utils/format';
 
 const pensionRulesStart = '2027-04-06';
+const giftProjectionYears = [0, 1, 2, 3, 5];
 
 export default function InheritanceTaxPlanning({ data, setData, openFamily, cloudControls }: {
   data: DataState;
@@ -16,6 +17,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
   cloudControls?: ReactNode;
 }) {
   const [today, setToday] = useState(ukToday);
+  const [giftYearsAhead, setGiftYearsAhead] = useState(0);
   const [includeFuturePensionRules, setIncludeFuturePensionRules] = useState(true);
   const [editing, setEditing] = useState<InheritanceGift>();
   const [formKey, refreshForm] = useState(0);
@@ -38,6 +40,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
   const futureScenario = !pensionRulesInForce && hasParentSipps && includeFuturePensionRules;
   const estimateDate = futureScenario ? pensionRulesStart : today;
   const includeSipps = pensionRulesInForce || futureScenario;
+  const giftProjectionDate = anniversary(today, giftYearsAhead);
   const estimates = parents.map(parent => {
     const savings = data.accounts.filter(account => account.personId === parent.id)
       .reduce((sum, account) => sum + account.balance + account.accrued, 0);
@@ -45,13 +48,21 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
     const propertyValue = override?.propertyValue ?? 0;
     const pensionValue = (data.sipps ?? []).reduce((sum, sipp) => sipp.personId === parent.id ? sum + sipp.value : sum, 0);
     const pensionAdded = includeSipps && !override?.netValueIncludesSipps ? pensionValue : 0;
-    return { parent, savings, override, propertyValue, pensionValue, pensionAdded, ...estimateParentInheritance(
-      (override?.netValue ?? savings) + propertyValue + pensionAdded, gifts.filter(gift => gift.donorId === parent.id), estimateDate,
-    ) };
+    const parentGifts = gifts.filter(gift => gift.donorId === parent.id);
+    const estimate = estimateParentInheritance(
+      (override?.netValue ?? savings) + propertyValue + pensionAdded, parentGifts, estimateDate,
+    );
+    const giftProjection = giftProjectionDate === estimateDate
+      ? estimate
+      : estimateParentInheritance(0, parentGifts, giftProjectionDate);
+    return {
+      parent, savings, override, propertyValue, pensionValue, pensionAdded, ...estimate,
+      projectedGifts: giftProjection.counted, projectedGiftTax: giftProjection.giftTax,
+    };
   });
   const rows = estimates.flatMap(estimate => estimate.rows)
     .sort((a, b) => b.gift.date.localeCompare(a.gift.date));
-  const sum = (key: 'pensionAdded' | 'pensionValue' | 'propertyValue' | 'estateWithGifts' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
+  const sum = (key: 'pensionAdded' | 'pensionValue' | 'propertyValue' | 'estateWithGifts' | 'projectedGifts' | 'projectedGiftTax' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
     gbp(estimates.reduce((total, estimate) => total + estimate[key], 0));
 
   async function readGiftFile(input: HTMLInputElement) {
@@ -171,8 +182,20 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
       </div>
       <div className="card">
         <h2 className="stat-title">Seven-year gifts added to the estate for IHT</h2>
-        <div className="stat-value">{sum('counted')}</div>
-        <p className="stat-foot">Recorded gifts from both parents within seven years of {ukDate(estimateDate)}, after recorded exemptions.</p>
+        <fieldset className="no-print">
+          <legend className="sub">Gift projection date</legend>
+          <div className="toolbar">
+            {giftProjectionYears.map(years => <label key={years} className="sub">
+              <input type="radio" name="gift-projection-years" checked={giftYearsAhead === years} onChange={() => setGiftYearsAhead(years)} />
+              {years === 0 ? 'Today' : `In ${years} ${years === 1 ? 'year' : 'years'}`}
+            </label>)}
+          </div>
+        </fieldset>
+        <div aria-live="polite">
+          <div className="stat-value">{sum('projectedGifts')}</div>
+          <p className="stat-foot">Recorded gifts from both parents within seven years of {ukDate(giftProjectionDate)}, after recorded exemptions.</p>
+          <p className="stat-foot">Estimated IHT on these gifts after taper relief <strong>{sum('projectedGiftTax')}</strong></p>
+        </div>
       </div>
     </section>}
     <section className="card section">
