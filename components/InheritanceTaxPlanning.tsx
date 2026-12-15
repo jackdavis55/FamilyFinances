@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { DataState, InheritanceEstate, InheritanceGift } from '../types';
 import { estimateParentInheritance, validGiftDate } from '../lib/calculations/inheritance';
+import { importInheritanceGifts } from '../lib/data/inheritance-gifts';
 import { gbp, ukDate, ukToday } from '../lib/utils/format';
 
 const pensionRulesStart = '2027-04-06';
@@ -18,6 +19,8 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
   const [editing, setEditing] = useState<InheritanceGift>();
   const [formKey, refreshForm] = useState(0);
   const [error, setError] = useState('');
+  const [giftImport, setGiftImport] = useState<{ records: unknown }>();
+  const [importMessage, setImportMessage] = useState('');
   useEffect(() => {
     const timer = window.setInterval(() => setToday(ukToday()), 30_000);
     return () => window.clearInterval(timer);
@@ -47,6 +50,33 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
     .sort((a, b) => b.gift.date.localeCompare(a.gift.date));
   const sum = (key: 'pensionAdded' | 'pensionValue' | 'propertyValue' | 'estateWithGifts' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
     gbp(estimates.reduce((total, estimate) => total + estimate[key], 0));
+
+  async function readGiftFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    setGiftImport(undefined);
+    setImportMessage('');
+    try {
+      setGiftImport({ records: JSON.parse(await file.text()) });
+    } catch {
+      setImportMessage('Could not read this gift JSON file.');
+    }
+  }
+
+  function applyGiftImport() {
+    if (!giftImport) return;
+    try {
+      const { added, skipped } = importInheritanceGifts(data, giftImport.records, ukToday());
+      if (added.length) {
+        setData(current => ({ ...current, inheritanceGifts: [...(current.inheritanceGifts ?? []), ...added] }));
+      }
+      setImportMessage(`Added ${added.length} gift records. Skipped ${skipped} matching records.`);
+      setGiftImport(undefined);
+    } catch (error) {
+      setImportMessage(error instanceof Error ? error.message : 'Could not import the gifts.');
+    }
+  }
 
   function saveGift(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -215,7 +245,25 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily }: {
     </section>
 
     <section className="card section">
-      <div className="card-head"><h2>Recorded gifts</h2></div>
+      <div className="card-head"><h2>Children’s gift history</h2></div>
+      <p className="sub">Gift amounts show the source and date of money each child received. Investment balances are tracked separately.</p>
+      {children.map(child => {
+        const received = gifts.filter(gift => gift.recipientId === child.id);
+        return <div className="mat-row" key={child.id}>
+          <span>{child.name} · {received.length} {received.length === 1 ? 'gift' : 'gifts'}</span>
+          <strong>{gbp(received.reduce((total, gift) => total + gift.amount, 0))}</strong>
+        </div>;
+      })}
+      <div className="no-print">
+        <p className="sub">Imported gifts start with £0 recorded as exempt. Use Edit to enter any applicable exemption.</p>
+        <div className="toolbar">
+          <label className="form-field"><span>Choose gift JSON</span>
+            <input type="file" accept=".json,application/json" onChange={event => void readGiftFile(event.currentTarget)} />
+          </label>
+          <button className="btn" type="button" disabled={!giftImport} onClick={applyGiftImport}>Import gifts</button>
+        </div>
+        {importMessage && <p className="notice" role="status">{importMessage}</p>}
+      </div>
       {rows.length ? <div className="table-scroll"><table>
         <thead><tr>{['Date', 'From', 'To', 'Amount', 'Exempt', 'Status', 'Band used', 'Tax rate', 'Gift tax', 'Actions'].map(label => <th scope="col" key={label} className={label === 'Actions' ? 'no-print' : undefined}>{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ gift, rate, status, bandUsed, tax }) => <tr key={gift.id}>
