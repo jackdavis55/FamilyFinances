@@ -2,6 +2,8 @@ import type { InheritanceGift } from '../../types';
 import { anniversary } from '../utils/format';
 
 const NIL_RATE_BAND = 32_500_000;
+const RESIDENCE_NIL_RATE_BAND = 17_500_000;
+const RESIDENCE_TAPER_THRESHOLD = 200_000_000;
 const toPence = (value: number) => Math.round(value * 100);
 export function validGiftDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
@@ -9,7 +11,7 @@ export function validGiftDate(date: string) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
-export function estimateParentInheritance(netEstate: number, gifts: InheritanceGift[], today: string) {
+export function estimateParentInheritance(netEstate: number, gifts: InheritanceGift[], today: string, qualifyingHomeValue = 0) {
   const days = new Map<string, InheritanceGift[]>();
   const rows = gifts.map(gift => ({ gift, rate: 0, bandUsed: 0, tax: 0, status:
     gift.date > today ? 'Future' : today >= anniversary(gift.date, 7) ? 'Outside 7 years' :
@@ -31,7 +33,7 @@ export function estimateParentInheritance(netEstate: number, gifts: InheritanceG
     const net = (gift: InheritanceGift) => toPence(gift.amount) - toPence(gift.exempt);
     const groupValue = group.reduce((sum, gift) => sum + net(gift), 0);
     const groupBand = Math.min(bandRemaining, groupValue);
-    const rate = 40 - 8 * [3, 4, 5, 6].filter(year => today > anniversary(date, year)).length;
+    const rate = 40 - 8 * [3, 4, 5, 6].filter(year => today >= anniversary(date, year)).length;
     const groupTax = Math.round((groupValue - groupBand) * rate / 100);
     let cumulative = 0;
     let allocatedBand = 0;
@@ -53,14 +55,16 @@ export function estimateParentInheritance(netEstate: number, gifts: InheritanceG
     giftTax += groupTax;
   }
 
-  const estateWithGifts = toPence(netEstate) + counted;
-  const estateAfterGifts = estateWithGifts - counted;
-  const estateTax = Math.round(Math.max(0, estateAfterGifts - bandRemaining) * 0.4);
+  const estate = toPence(netEstate);
+  const residenceTaper = Math.max(0, estate - RESIDENCE_TAPER_THRESHOLD) / 2;
+  const residenceAllowance = Math.min(toPence(qualifyingHomeValue), Math.max(0, RESIDENCE_NIL_RATE_BAND - residenceTaper));
+  const estateTax = Math.round(Math.max(0, estate - bandRemaining - residenceAllowance) * 0.4);
   return {
     rows,
-    estateWithGifts: estateWithGifts / 100,
+    estateWithGifts: (estate + counted) / 100,
     counted: counted / 100,
-    netEstate: estateAfterGifts / 100,
+    netEstate: estate / 100,
+    residenceAllowance: residenceAllowance / 100,
     bandRemaining: bandRemaining / 100,
     estateTax: estateTax / 100,
     giftTax: giftTax / 100,

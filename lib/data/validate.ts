@@ -48,6 +48,7 @@ export function validateDataState(value: unknown): value is DataState {
         || (estate.netValue === undefined && estate.propertyValue === undefined)
         || (estate.netValue !== undefined && !validMoney(estate.netValue))
         || (estate.propertyValue !== undefined && !validMoney(estate.propertyValue))
+        || (estate.qualifyingHomeValue !== undefined && (!validMoney(estate.qualifyingHomeValue) || estate.qualifyingHomeValue > (estate.propertyValue ?? 0)))
         || (estate.netValueIncludesSipps !== undefined && typeof estate.netValueIncludesSipps !== 'boolean')
         || (estate.netValueIncludesSipps && estate.netValue === undefined)) return false;
       ids.add(estate.personId);

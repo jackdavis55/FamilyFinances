@@ -14,7 +14,7 @@ export type InheritanceGift = {
   amount: number;
   exempt: number;
 };
-export type InheritanceEstate = { personId: string; netValue?: number; propertyValue?: number; netValueIncludesSipps?: boolean };
+export type InheritanceEstate = { personId: string; netValue?: number; propertyValue?: number; qualifyingHomeValue?: number; netValueIncludesSipps?: boolean };
 
 export type FinancialAsset = { id: string; name: string; value: number; notes?: string };
 export type CompanyAsset = FinancialAsset & { institution?: string };

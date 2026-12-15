@@ -50,7 +50,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
     const pensionAdded = includeSipps && !override?.netValueIncludesSipps ? pensionValue : 0;
     const parentGifts = gifts.filter(gift => gift.donorId === parent.id);
     const estimate = estimateParentInheritance(
-      (override?.netValue ?? savings) + propertyValue + pensionAdded, parentGifts, estimateDate,
+      (override?.netValue ?? savings) + propertyValue + pensionAdded, parentGifts, estimateDate, override?.qualifyingHomeValue,
     );
     const giftProjection = giftProjectionDate === estimateDate
       ? estimate
@@ -62,7 +62,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
   });
   const rows = estimates.flatMap(estimate => estimate.rows)
     .sort((a, b) => b.gift.date.localeCompare(a.gift.date));
-  const sum = (key: 'pensionAdded' | 'pensionValue' | 'propertyValue' | 'estateWithGifts' | 'projectedGifts' | 'projectedGiftTax' | 'counted' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
+  const sum = (key: 'pensionAdded' | 'pensionValue' | 'propertyValue' | 'residenceAllowance' | 'estateWithGifts' | 'projectedGifts' | 'projectedGiftTax' | 'counted' | 'bandRemaining' | 'netEstate' | 'estateTax' | 'giftTax' | 'totalTax') =>
     gbp(estimates.reduce((total, estimate) => total + estimate[key], 0));
 
   async function readGiftFile(input: HTMLInputElement) {
@@ -128,26 +128,40 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
   ) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const values = new Map<string, number | undefined>();
-    for (const parent of parents) {
-      const raw = String(form.get(parent.id) ?? '').trim().replace(/^£\s*/, '');
+    const readAmount = (name: string) => {
+      const raw = String(form.get(name) ?? '').trim().replace(/^£\s*/, '');
+      if (!raw) return undefined;
       const value = Number(raw.replaceAll(',', ''));
-      if (field === 'propertyValue' && raw &&
-        (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(raw) || value > 999999999999)) {
-        setPropertyError(`Enter a valid property value for ${parent.name}, such as £250,000 or 250000.50.`);
+      return /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(raw) && value <= 999999999999
+        ? value : NaN;
+    };
+    const values = new Map<string, { value?: number; qualifyingHomeValue?: number }>();
+    for (const parent of parents) {
+      const value = field === 'netValue'
+        ? (form.get(parent.id) === '' ? undefined : Number(form.get(parent.id)))
+        : readAmount(parent.id);
+      const qualifyingHomeValue = field === 'propertyValue' ? readAmount(`qualifying-home-${parent.id}`) : undefined;
+      if (Number.isNaN(value) || Number.isNaN(qualifyingHomeValue)) {
+        setPropertyError(`Enter valid property and home values for ${parent.name}, such as £250,000 or 250000.50.`);
         return;
       }
-      values.set(parent.id, raw ? value : undefined);
+      if ((qualifyingHomeValue ?? 0) > (value ?? 0)) {
+        setPropertyError(`The qualifying home value for ${parent.name} must be within their total net property value.`);
+        return;
+      }
+      values.set(parent.id, { value, qualifyingHomeValue });
     }
     setData(current => ({
       ...current,
       inheritanceEstates: parents.flatMap(parent => {
-        const value = values.get(parent.id);
+        const entered = values.get(parent.id);
+        const value = entered?.value;
         const existing = current.inheritanceEstates?.find(estate => estate.personId === parent.id);
         const estate: InheritanceEstate = {
           ...existing,
           personId: parent.id,
           [field]: value,
+          qualifyingHomeValue: field === 'propertyValue' ? entered?.qualifyingHomeValue : existing?.qualifyingHomeValue,
           netValueIncludesSipps: field === 'netValue'
             ? (value !== undefined && form.has(`includes-sipps-${parent.id}`) ? true : undefined)
             : existing?.netValueIncludesSipps,
@@ -226,6 +240,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
     {parents.length > 0 && <section className="card section">
       <div className="card-head"><h2>Property values</h2></div>
       <p className="sub">Enter the total net value of each parent’s share of their properties after outstanding mortgages. For jointly owned property, enter only each parent’s share in their field.</p>
+      <p className="sub">For the residence nil-rate band, enter the portion of that net property value made up of a home the parent lived in that passes to direct descendants. Leave it blank if no share qualifies.</p>
       <div className="print-only">
         {estimates.map(({ parent, override }) => <div className="mat-row" key={parent.id}>
           <span>{parent.name}</span><strong>{gbp(override?.propertyValue ?? 0)}</strong>
@@ -236,10 +251,16 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
         setPropertyError('');
       }}>
         <div className="form-grid">
-          {estimates.map(({ parent, override }) => <label className="form-field" key={parent.id}>
-            <span>{parent.name} · net property value (£)</span>
-            <input className="field" name={parent.id} type="text" inputMode="decimal" defaultValue={override?.propertyValue} placeholder="0" />
-          </label>)}
+          {estimates.map(({ parent, override }) => <div key={parent.id}>
+            <label className="form-field">
+              <span>{parent.name} · net property value (£)</span>
+              <input className="field" name={parent.id} type="text" inputMode="decimal" defaultValue={override?.propertyValue} placeholder="0" />
+            </label>
+            <label className="form-field">
+              <span>{parent.name} · qualifying home share (£)</span>
+              <input className="field" name={`qualifying-home-${parent.id}`} type="text" inputMode="decimal" defaultValue={override?.qualifyingHomeValue} />
+            </label>
+          </div>)}
         </div>
         {propertyError && <p className="notice" role="alert">{propertyError}</p>}
         <div className="form-foot"><button className="btn primary">{cloudControls ? 'Apply property values' : 'Save property values'}</button></div>
@@ -264,6 +285,8 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
             ['Estate plus gifts in scope', 'estateWithGifts'],
             ['Less non-exempt gifts within seven years', 'counted'],
             ['Remaining net estate', 'netEstate'],
+            ['Basic nil-rate band available for estate', 'bandRemaining'],
+            ['Residence nil-rate band', 'residenceAllowance'],
             ['Inheritance Tax on estate', 'estateTax'],
             ['Add Inheritance Tax on gifts after taper', 'giftTax'],
             ['Total estimated Inheritance Tax', 'totalTax'],
@@ -274,7 +297,7 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
           </tr>)}
         </tbody>
       </table></div>
-      <p className="sub">Each parent’s £325,000 nil-rate band goes against their oldest in-scope gifts first. The unused balance goes against their estate, taxed at 40% above that balance. This estimate covers outright cash gifts and uses the gift exemptions you enter. It excludes residence allowances, spouse exemptions, transferable bands and other reliefs. <a className="link" href="https://www.gov.uk/guidance/work-out-inheritance-tax-due-on-gifts">HMRC gift guidance</a></p>
+      <p className="sub">Each parent’s £325,000 nil-rate band goes against their oldest in-scope gifts first. Estate tax is 40% above the remaining basic band and any qualifying residence nil-rate band. The residence band is capped at £175,000 per parent and falls by £1 for every £2 the net estate exceeds £2 million. This estimate uses the gift exemptions you enter and treats both parents as separate estates. Spouse exemptions, transferable bands and other reliefs are outside this estimate. <a className="link" href="https://www.gov.uk/guidance/inheritance-tax-residence-nil-rate-band">HMRC residence guidance</a> <a className="link" href="https://www.gov.uk/guidance/work-out-inheritance-tax-due-on-gifts">HMRC gift guidance</a></p>
     </section>}
 
     <section className="card section no-print">
