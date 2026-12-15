@@ -144,3 +144,27 @@
   font-size: clamp(15px, 1.55vw, 24px);
   overflow-wrap: anywhere;
 }
+
+.expense-filters {
+  align-items: flex-end;
+  margin-top: 16px;
+}
+
+.expense-table .expense-category th {
+  background: #eef5ef;
+  color: #173f32;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.expense-table th[scope="row"] {
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  white-space: normal;
+}
+
+.expense-table tbody tr:last-child th,
+.expense-table tfoot th {
+  font-weight: 700;
+}

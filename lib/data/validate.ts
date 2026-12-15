@@ -69,5 +69,17 @@ export function validateDataState(value: unknown): value is DataState {
   if (data.sipps?.some(sipp => !people.has(sipp.personId)
     || (sipp.rate !== undefined && !validSippRate(sipp.rate))
     || (sipp.provider !== undefined && (typeof sipp.provider !== 'string' || !sipp.provider.trim())))) return false;
+  if (data.annualExpenses !== undefined) {
+    if (!Array.isArray(data.annualExpenses)) return false;
+    let total = 0;
+    for (const expense of data.annualExpenses) {
+      if (!expense || typeof expense.name !== 'string' || !expense.name.trim()
+        || !Number.isSafeInteger(expense.annualPence) || expense.annualPence < 0
+        || (expense.category !== undefined && typeof expense.category !== 'string')
+        || (expense.notes !== undefined && typeof expense.notes !== 'string')) return false;
+      total += expense.annualPence;
+    }
+    if (!Number.isSafeInteger(total)) return false;
+  }
   return true;
 }
