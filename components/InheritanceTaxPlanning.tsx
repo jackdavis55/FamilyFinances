@@ -35,6 +35,9 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
   const children = data.people.filter(person => person.role === 'Child');
   const gifts = data.inheritanceGifts ?? [];
   const estates = data.inheritanceEstates ?? [];
+  const parentCompanyShare = parents.length === 2
+    ? (data.companyAssets ?? []).reduce((total, asset) => total + asset.value, 0) / 2
+    : 0;
   const hasParentSipps = data.sipps?.some(sipp => parents.some(parent => parent.id === sipp.personId));
   const pensionRulesInForce = today >= pensionRulesStart;
   const futureScenario = !pensionRulesInForce && hasParentSipps && includeFuturePensionRules;
@@ -46,17 +49,18 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
       .reduce((sum, account) => sum + account.balance + account.accrued, 0);
     const override = estates.find(estate => estate.personId === parent.id);
     const propertyValue = override?.propertyValue ?? 0;
+    const companyShare = parentCompanyShare;
     const pensionValue = (data.sipps ?? []).reduce((sum, sipp) => sipp.personId === parent.id ? sum + sipp.value : sum, 0);
     const pensionAdded = includeSipps && !override?.netValueIncludesSipps ? pensionValue : 0;
     const parentGifts = gifts.filter(gift => gift.donorId === parent.id);
     const estimate = estimateParentInheritance(
-      (override?.netValue ?? savings) + propertyValue + pensionAdded, parentGifts, estimateDate, override?.qualifyingHomeValue,
+      (override?.netValue ?? savings + companyShare) + propertyValue + pensionAdded, parentGifts, estimateDate, override?.qualifyingHomeValue,
     );
     const giftProjection = giftProjectionDate === estimateDate
       ? estimate
       : estimateParentInheritance(0, parentGifts, giftProjectionDate);
     return {
-      parent, savings, override, propertyValue, pensionValue, pensionAdded, ...estimate,
+      parent, savings, override, propertyValue, companyShare, pensionValue, pensionAdded, ...estimate,
       projectedGifts: giftProjection.counted, projectedGiftTax: giftProjection.giftTax,
     };
   });
@@ -216,9 +220,9 @@ export default function InheritanceTaxPlanning({ data, setData, openFamily, clou
       <div className="card-head"><h2>Parents’ estate values</h2><span>As of {ukDate(today)}</span></div>
       <p className="sub">The estimate assumes both parents die on {ukDate(estimateDate)} and each leaves a separate estate. Only recorded, non-exempt gifts within seven years enter the calculation. Children’s balances and earnings are excluded.</p>
       {parents.length !== 2 && <div className="notice">Assign the Parent category to exactly two family members to show the combined estimate. <button className="link" onClick={openFamily}>Manage family members</button></div>}
-      <div className="print-only">
-        {estimates.map(({ parent, savings, override }) => <div className="mat-row" key={parent.id}>
-          <span>{parent.name} · excluding property{override?.netValueIncludesSipps ? ', including recorded SIPPs' : ''}</span><strong>{gbp(override?.netValue ?? savings)}</strong>
+      <div>
+        {estimates.map(({ parent, savings, override, propertyValue, companyShare, pensionAdded }) => <div className="mat-row" key={parent.id}>
+          <span>{parent.name} · estate including property{companyShare > 0 ? ' and company assets' : ''}{pensionAdded > 0 ? ' and recorded SIPPs' : ''}</span><strong>{gbp((override?.netValue ?? savings + companyShare) + propertyValue + pensionAdded)}</strong>
         </div>)}
       </div>
       {parents.length > 0 && <form onSubmit={event => saveEstateValues(event, 'netValue')}>
