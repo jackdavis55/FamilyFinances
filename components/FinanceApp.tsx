@@ -133,11 +133,13 @@ function CloudDashboard({ client, userId }: { client: SupabaseClient; userId: st
     }
     setBusy(true);
     setMessage('');
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
     try {
       const revision = saved.revision + 1;
       const { data: row, error } = await client.from('finance_workspace')
         .update({ data, revision }).eq('owner_id', userId).eq('revision', saved.revision)
-        .select('revision').maybeSingle();
+        .select('revision').abortSignal(controller.signal).maybeSingle();
       if (error) throw error;
       if (!row) {
         setMessage('The saved version has changed or access was removed. Export your edits from Settings before reloading.');
@@ -145,8 +147,11 @@ function CloudDashboard({ client, userId }: { client: SupabaseClient; userId: st
       }
       setSaved({ data, revision: row.revision });
     } catch {
-      setMessage('Could not confirm the save. Try again, or export your edits before reloading.');
+      setMessage(controller.signal.aborted
+        ? 'Save timed out. Your edits are still here; try Save changes again or export them from Settings.'
+        : 'Could not confirm the save. Your edits are still here; try again or export them from Settings.');
     } finally {
+      window.clearTimeout(timeout);
       setBusy(false);
     }
   }
