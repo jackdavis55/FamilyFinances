@@ -86,6 +86,11 @@ export default function AssetRegister({ kind, data, setData, openFamily }: Props
       Mark exactly two family members as Parent to show their names against the shares.{' '}
       <button className="link" onClick={openFamily}>Manage family members</button>
     </div>}
+    {company && <div className="notice" style={{ marginTop: 16 }}>
+      <strong>Company information to obtain:</strong> Contact RAA North East Ltd (Richmond Accountant &amp; Advisory), Wynyard, for details.
+      {' '}Email: <a className="link" href="mailto:sedgefield@raa-uk.com">sedgefield@raa-uk.com</a>
+      {' '}or <a className="link" href="mailto:Helena.Rutter@raa-uk.com">Helena.Rutter@raa-uk.com</a>.
+    </div>}
     {!company && data.people.length === 0 && <div className="notice no-print">
       Add a family member before recording a SIPP.{' '}
       <button className="link" onClick={openFamily}>Manage family members</button>
